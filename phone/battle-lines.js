@@ -1,5 +1,5 @@
 /*
- * PulsePal battle dialogue: bot trainers, attack shouts, special moves and cheers.
+ * FitMon battle dialogue: bot trainers, attack shouts, special moves and cheers.
  * Friendly practice matches on the running track; every line is short and kind.
  * Works in Node (module.exports) and the browser (window.PulseBattleLines).
  */

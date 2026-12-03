@@ -1,7 +1,7 @@
 {
   "name": "pulsepal-art",
   "private": true,
-  "description": "Draws the PulsePal girl and renders her animation frames for the watch",
+  "description": "Draws the FitMon girl and renders her animation frames for the watch",
   "scripts": { "render": "node render.js" },
   "dependencies": { "@resvg/resvg-js": "^2.6.2" }
 }

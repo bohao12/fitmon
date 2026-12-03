@@ -1,5 +1,5 @@
 /*
- * PulsePal girl, retro pixel style: an original upper-body portrait on an 80x80 grid.
+ * FitMon girl, retro pixel style: an original upper-body portrait on an 80x80 grid.
  * drawBust(pose, look) -> SVG string (viewBox 0 0 80 80). pixel.js snaps it to a pixel grid
  * using only the colours in the drawing, so the result reads as hand-placed pixel art.
  * makeAnim(name) -> list of poses for 'idle', 'run', 'cheer'.

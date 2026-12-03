@@ -1,5 +1,5 @@
 /*
- * PulsePal phone text in English and Chinese (简体中文).
+ * FitMon phone text in English and Chinese (简体中文).
  * The English sentence is its own key, so anything not translated yet still shows in English.
  *   t('Workout synced: +{e} energy', { e: 12 })
  * Static text in index.html is translated by matching whole text nodes (apply()).
@@ -109,9 +109,9 @@
     'The live camera needs an https page. Tap “Use a photo” and take a picture of the watch.': '实时摄像头需要 https 网页。请点“用照片”，给手表拍一张照片。',
     'Camera is blocked. Allow it in the browser, or tap “Use a photo”.': '摄像头被禁止了。请在浏览器里允许，或者点“用照片”。',
     'Could not load the QR reader. Check your connection.': '扫码工具加载失败，请检查网络。',
-    'This code is from a newer watch app. Update PulsePal on your phone.': '这个二维码来自更新版本的手表应用，请更新手机上的 PulsePal。',
+    'This code is from a newer watch app. Update FitMon on your phone.': '这个二维码来自更新版本的手表应用，请更新手机上的燃燃兽。',
     "The code didn't read cleanly. Hold the phone steady and try again.": '二维码没有读清楚，请拿稳手机再试一次。',
-    "That isn't a PulsePal workout code.": '这不是 PulsePal 的运动二维码。',
+    "That isn't a FitMon workout code.": '这不是燃燃兽的运动二维码。',
     'Reading the photo…': '正在读取照片…', 'Could not read that photo.': '无法读取这张照片。',
     'No QR code found in that photo. Fill the frame with the watch and try again.': '照片里没有找到二维码。让手表占满画面再试一次。',
     'This workout is dated in the future. Check the time on your watch.': '这次运动的时间在未来，请检查手表的时间。',
@@ -203,7 +203,7 @@
     document.querySelectorAll('[title],[aria-label]').forEach(function (e) {
       ['title', 'aria-label'].forEach(function (a) { var v = e.getAttribute(a); if (v && ZH[v] != null) e.setAttribute(a, ZH[v]); });
     });
-    document.title = 'PulsePal 心跳萌宠';
+    document.title = 'FitMon 燃燃兽';
   }
   function setLang(l) {
     try { localStorage.setItem(KEY, l); } catch (e) { /* the choice just won't be remembered */ }

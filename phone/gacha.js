@@ -1,5 +1,5 @@
 /*
- * PulsePal summons (gacha). Pure rules: odds, pity, the 10x guarantee, duplicates, shards and the shard shop.
+ * FitMon summons (gacha). Pure rules: odds, pity, the 10x guarantee, duplicates, shards and the shard shop.
  * Functions change the save they are given; the caller saves it afterwards in one go.
  *
  *   summon(save, roster, count, rng) -> [{ id, rarity, isNew, rankUp, shards, pity }]

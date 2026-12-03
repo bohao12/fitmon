@@ -1,4 +1,4 @@
-# PulsePal prototype (throwaway)
+# FitMon prototype (throwaway)
 
 Exercise with your watch on to earn energy. On the phone you spend that energy on summon capsules (new pets) or on training your partner's stats, then battle bot trainers (semi-auto: you fire the skill). Your pet runs on the watch while you work out. Every map area near you has a leader: challenge them, then beat their workout record with a fresh workout to take the area. All battles are on the phone; the watch keeps you company and records workouts.
 

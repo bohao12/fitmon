@@ -1,5 +1,5 @@
 /*
- * PulsePal phone screens. Rules live in game.js / gacha.js / battle.js; this file only shows them.
+ * FitMon phone screens. Rules live in game.js / gacha.js / battle.js; this file only shows them.
  * Every action commits and saves its result first, then plays the animation for it.
  */
 (function () {
@@ -700,9 +700,9 @@
     if (!live(id)) return false;
     const r = SY.decode(text);
     if (!r.ok) {
-      scanMsg(r.reason === 'version' ? t('This code is from a newer watch app. Update PulsePal on your phone.')
+      scanMsg(r.reason === 'version' ? t('This code is from a newer watch app. Update FitMon on your phone.')
         : SY.looksLikeCode(text) ? t('The code didn\'t read cleanly. Hold the phone steady and try again.')
-        : t('That isn\'t a PulsePal workout code.'));
+        : t('That isn\'t a FitMon workout code.'));
       return false;
     }
     if (navigator.vibrate) navigator.vibrate(60);
@@ -743,7 +743,7 @@
     if (!SY || !/[#?&]w=/.test(location.href)) return;
     const r = SY.decode(location.href);
     const res = r.ok ? takeWorkout(r.workout) : null;
-    if (!r.ok) toast(t('That isn\'t a PulsePal workout code.'));
+    if (!r.ok) toast(t('That isn\'t a FitMon workout code.'));
     if (res && res.failed) return;
     try {
       const u = new URL(location.href);

@@ -27,7 +27,7 @@ export default {
     id: ''
   },
   private: {
-    hint: 'Scan with PulsePal on your phone',
+    hint: 'Scan with FitMon on your phone',
     emptyText: 'Nothing to send',
     btnText: 'Scanned',
     code: '',
@@ -40,7 +40,7 @@ export default {
     gone: false
   },
   onInit() {
-    this.hint = tr(this, 'sync.hint', 'Scan with PulsePal on your phone')
+    this.hint = tr(this, 'sync.hint', 'Scan with FitMon on your phone')
     this.emptyText = tr(this, 'sync.empty', 'Nothing to send')
     this.btnText = tr(this, 'sync.sent', 'Scanned')
     this.oldText = tr(this, 'sync.old', 'This watch can\'t show QR codes. Update the watch system.')

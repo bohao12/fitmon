@@ -1,5 +1,5 @@
 /*
- * PulsePal phone game: the save data and every action a player can take.
+ * FitMon phone game: the save data and every action a player can take.
  * Each action checks its cost, applies the cost and the reward together, and returns what happened,
  * so the screens only animate a result that is already decided (and saved by the caller).
  *

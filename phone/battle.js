@@ -1,5 +1,5 @@
 /*
- * PulsePal battle engine: a pet against a bot, decided by Stamina, Power and Speed.
+ * FitMon battle engine: a pet against a bot, decided by Stamina, Power and Speed.
  * The pets fight on their own. Pure and seeded: the same seed always gives the same fight.
  *
  *   var b = createBattle(playerSpec, botSpec, seed)   // spec: { name, pet, stats: { sta, pow, spd } }

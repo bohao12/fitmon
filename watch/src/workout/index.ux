@@ -90,10 +90,10 @@ export default {
       health.subscribeSample({
         dataType: HEART_RATE,
         callback: data => this.onHr(mine, readHr(data)),
-        fail: err => console.log(`[PulsePal] subscribeSample failed: ${JSON.stringify(err)}`)
+        fail: err => console.log(`[FitMon] subscribeSample failed: ${JSON.stringify(err)}`)
       })
     } catch (e) {
-      console.log(`[PulsePal] subscribeSample threw: ${e}`)
+      console.log(`[FitMon] subscribeSample threw: ${e}`)
     }
     // Also poll, in case the subscription is slow to fire.
     timers.poll = setInterval(() => {

@@ -1,5 +1,5 @@
 /*
- * PulsePal area leaders. The world is cut into a grid of areas about 1 km wide. An area's leader is a
+ * FitMon area leaders. The world is cut into a grid of areas about 1 km wide. An area's leader is a
  * player who defends it with one uploaded workout. To take the area you challenge them on the spot,
  * then do a fresh workout: if your best 10 minutes of effort beat theirs, you become the leader and
  * your workout is the record the next challenger must beat.

@@ -1,5 +1,5 @@
 /*
- * PulsePal pets, RETIRED soft vector style (kept for reference; the game now uses the pixel pets in pet.js).
+ * FitMon pets, RETIRED soft vector style (kept for reference; the game now uses the pixel pets in pet.js).
  * Each species has its own body shape and one signature detail, plus its own ears, tail and colours.
  * drawPet(pose, look, idPrefix) -> SVG string (viewBox 0 0 200 200)
  * makeAnim('idle' | 'run' | 'cheer' | 'attack' | 'hit' | 'faint') -> list of poses

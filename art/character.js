@@ -1,5 +1,5 @@
 /*
- * PulsePal girl: an original chibi sporty girl drawn as SVG from code.
+ * FitMon girl: an original chibi sporty girl drawn as SVG from code.
  * One source for every picture of her: the watch frames (render.js turns these into PNGs)
  * and the phone prototype (draws her live in the browser).
  *

@@ -1,10 +1,10 @@
 <script>
 export default {
   onCreate() {
-    console.log('[PulsePal] app start')
+    console.log('[FitMon] app start')
   },
   onError(err) {
-    console.log(`[PulsePal] error: ${err.message}`)
+    console.log(`[FitMon] error: ${err.message}`)
   }
 }
 </script>

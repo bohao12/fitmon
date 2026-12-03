@@ -1,5 +1,5 @@
 /*
- * PulsePal pets: original 32x32 pixel-art creatures, built from shapes snapped to the pixel grid.
+ * FitMon pets: original 32x32 pixel-art creatures, built from shapes snapped to the pixel grid.
  * Every part gets 3-tone shading (light top-left rim, dark bottom-right rim), the silhouette gets a
  * 1 px dark outline, and faces are placed pixel by pixel.
  *

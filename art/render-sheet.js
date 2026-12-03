@@ -11,7 +11,7 @@ let body = '', y = 0;
 const text = (x, yy, s, size, weight, color) =>
   `<text x="${x}" y="${yy}" font-family="Segoe UI, Arial, sans-serif" font-size="${size}" font-weight="${weight}" fill="${color || '#5b3b45'}" text-anchor="middle">${s}</text>`;
 
-body += text(W / 2, 64, 'PulsePal pets', 44, 800);
+body += text(W / 2, 64, 'FitMon pets', 44, 800);
 body += text(W / 2, 100, '32×32 pixel pets, each with its own shape, built pixel by pixel in code (art/pet.js)', 22, 500, '#9a7f88');
 y = 130;
 

@@ -1,4 +1,4 @@
-# PulsePal roadmap
+# FitMon roadmap
 
 Exercise with the watch on → earn energy from heart-rate zones → spend it on the phone to summon pets, train them and battle.
 **The watch only keeps you company and records workouts. Every battle happens on the phone.**
