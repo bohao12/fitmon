@@ -1,0 +1,173 @@
+// Run from pulsepal/: node --test
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  MAX_HR, ZONES, MAX_TICK_MS, MAX_WORKOUTS, zoneFor, readHr, whole, createSession, tickSession,
+  energyOf, finishSession, normalizeState, addWorkout
+} from '../src/common/rules.js'
+
+const hrIn = z => Math.ceil(ZONES[z].min * MAX_HR) + 1
+
+test('readHr prefers named heart-rate fields and ignores unrelated numbers', () => {
+  assert.equal(readHr(150), 150)
+  assert.equal(readHr('88.4'), 88)
+  assert.equal(readHr(300), 0)
+  assert.equal(readHr({ heartRate: 158, value: 96 }), 158)
+  assert.equal(readHr({ quality: 95 }), 0)
+  assert.equal(readHr({ accuracy: 3, data: { bpm: 140 } }), 140)
+  assert.equal(readHr({ hr: 0, value: 77 }), 77)
+  assert.equal(readHr(null), 0)
+  assert.equal(readHr({ sampleRate: 150 }), 0)
+  assert.equal(readHr({ metadata: { value: 160 } }), 0)
+  assert.equal(readHr({ data: { value: 160 } }), 160)
+})
+
+test('energy per zone: 60 one-second ticks in zone 4 earn exactly 3', () => {
+  const s = createSession(0)
+  for (let t = 1; t <= 60; t++) tickSession(s, t * 1000, hrIn(4))
+  assert.equal(whole(energyOf(s.zoneMs)), 3)
+})
+
+test('a late timer credits the real elapsed time, capped', () => {
+  const s = createSession(0)
+  tickSession(s, 4000, hrIn(2)) // one tick arriving 4 s late
+  assert.equal(s.zoneMs[2], 4000)
+  tickSession(s, 60000, hrIn(2)) // a huge gap is capped
+  assert.equal(s.zoneMs[2], 4000 + MAX_TICK_MS)
+})
+
+test('no heart rate earns nothing but still moves the clock', () => {
+  const s = createSession(0)
+  tickSession(s, 1000, 0)
+  tickSession(s, 2000, hrIn(3))
+  assert.equal(s.zoneMs[3], 1000)
+})
+
+test('demo workouts are saved but add no energy', () => {
+  const s = createSession(0)
+  s.demo = true
+  for (let t = 1; t <= 120; t++) tickSession(s, t * 1000, hrIn(3))
+  const st = addWorkout({ unsynced: 0, workouts: [] }, finishSession(s, 120000))
+  assert.equal(st.unsynced, 0)
+  assert.equal(st.workouts.length, 1)
+  assert.equal(st.workouts[0].demo, true)
+})
+
+test('fractions carry over: two half-energy workouts make one', () => {
+  let st = normalizeState(null)
+  for (let k = 0; k < 2; k++) {
+    const s = createSession(0)
+    for (let t = 1; t <= 60; t++) tickSession(s, t * 1000, hrIn(1))
+    st = addWorkout(st, finishSession(s, 60000))
+  }
+  assert.equal(whole(st.unsynced), 1)
+})
+
+test('saved state survives bad shapes and keeps at most MAX_WORKOUTS', () => {
+  assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [] })
+  let st = null
+  for (let i = 0; i < MAX_WORKOUTS + 5; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: false })
+  assert.equal(st.workouts.length, MAX_WORKOUTS)
+  assert.equal(st.unsynced, MAX_WORKOUTS) // energy waiting always matches the workouts kept
+  assert.equal(st.workouts[MAX_WORKOUTS - 1].id, 'w' + (MAX_WORKOUTS + 4))
+})
+
+test('history drops sent and demo workouts before ones still waiting for the phone', () => {
+  let st = null
+  for (let i = 0; i < MAX_WORKOUTS; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: i % 2 === 1 })
+  st = markSynced(st, 'w0')
+  const waiting = pendingWorkouts(st).length
+  for (let i = 0; i < 10; i++) st = addWorkout(st, { id: 'n' + i, energy: 2, demo: false })
+  assert.equal(st.workouts.length, MAX_WORKOUTS)
+  assert.equal(pendingWorkouts(st).length, waiting + 10)
+  assert.equal(st.unsynced, waiting + 20)
+})
+
+test('effort is kept minute by minute', () => {
+  const s = createSession(0)
+  for (let t = 1; t <= 120; t++) tickSession(s, t * 1000, t <= 60 ? hrIn(3) : hrIn(5))
+  const w = finishSession(s, 120000)
+  assert.deepEqual(w.effortByMin, [3, 5])
+})
+
+test('a tick that crosses a minute boundary is split between the minutes', () => {
+  const s = createSession(0)
+  for (let t = 1; t <= 59; t++) tickSession(s, t * 1000, hrIn(5))
+  tickSession(s, 64000, hrIn(5)) // one 5 s tick from 0:59 to 1:04
+  assert.deepEqual(s.effortByMin.map(x => Math.round(x * 1000) / 1000), [5, Math.round(5 * 4 / 60 * 1000) / 1000])
+})
+
+test('zones', () => {
+  assert.equal(zoneFor(0), 0)
+  assert.equal(zoneFor(hrIn(5)), 5)
+})
+
+// ---- QR sync to the phone ----
+import { createRequire } from 'node:module'
+import { encodeWorkout, pendingWorkouts, markSynced, bestWindow, SYNC_PREFIX } from '../src/common/rules.js'
+const PhoneSync = createRequire(import.meta.url)('../../phone/sync.js')
+
+function realWorkout(minutes, hr) {
+  const s = createSession(1_700_000_000_000)
+  let now = s.startedAt
+  for (let i = 0; i < minutes * 60; i++) { now += 1000; tickSession(s, now, hr) }
+  return finishSession(s, now)
+}
+
+test('a watch workout survives the QR code into the phone app', () => {
+  const w = realWorkout(31, hrIn(3))
+  const code = encodeWorkout(w)
+  assert.ok(code.startsWith(SYNC_PREFIX + '.'))
+  assert.ok(code.length < 90, 'short enough for a small QR code: ' + code.length)
+  const r = PhoneSync.decode(code)
+  assert.equal(r.ok, true)
+  assert.equal(r.workout.at, w.at)
+  assert.equal(r.workout.hr, w.avgHr)
+  assert.equal(r.workout.min, 31)
+  assert.ok(Math.abs(r.workout.energy - w.energy) < 0.001)
+  assert.equal(r.workout.demo, false)
+  assert.deepEqual(r.workout.effortByMin, bestWindow(w.effortByMin).map(e => Math.round(e * 100) / 100))
+  // the same workout always gives the same id, so scanning twice can't pay twice
+  assert.equal(PhoneSync.decode(code).workout.id, r.workout.id)
+})
+
+test('a 4-hour workout still fits, and edited or damaged codes are refused', () => {
+  // a long workout whose hardest part is at the end: the code stays short and keeps that part exactly
+  const s = createSession(0)
+  let now = 0
+  for (let i = 0; i < 250 * 60; i++) { now += 1000; tickSession(s, now, i < 240 * 60 ? hrIn(2) : hrIn(5)) }
+  const long = finishSession(s, now)
+  const code = encodeWorkout(long)
+  assert.ok(code.length < 90)
+  const lr = PhoneSync.decode(code)
+  assert.equal(lr.ok, true)
+  assert.deepEqual(lr.workout.effortByMin, Array(10).fill(5))
+  // effort 3.04 a minute survives (it beats a 30.2 record)
+  const near = PhoneSync.decode(encodeWorkout({ id: 'n1', at: 1, sec: 600, avgHr: 150, energy: 20, effortByMin: Array(10).fill(3.04) }))
+  assert.ok(Math.abs(near.workout.effortByMin.reduce((a, x) => a + x, 0) - 30.4) < 1e-9)
+  const parts = encodeWorkout(realWorkout(20, hrIn(2))).split('.')
+  const bump = parts.slice(); bump[5] = (parseInt(bump[5], 36) * 10).toString(36)
+  assert.equal(PhoneSync.decode(bump.join('.')).reason, 'check')
+  assert.equal(PhoneSync.decode(parts.slice(0, 8).join('.')).reason, 'format')
+  assert.equal(PhoneSync.decode('PP2.x').reason, 'version')
+  assert.equal(PhoneSync.decode('hello').reason, 'format')
+  assert.equal(PhoneSync.decode('https://x.dev/#w=' + parts.join('.')).ok, true)
+})
+
+test('demo workouts travel as demo, and the watch tracks what was sent', () => {
+  const d = realWorkout(5, hrIn(4)); d.demo = true
+  assert.equal(PhoneSync.decode(encodeWorkout(d)).workout.demo, true)
+  assert.equal(PhoneSync.decode(encodeWorkout(d)).workout.energy, 0)
+  const a = realWorkout(10, hrIn(3)), b = realWorkout(12, hrIn(2))
+  b.id += 'b'
+  let st = addWorkout(addWorkout(addWorkout(null, a), b), d)
+  assert.deepEqual(pendingWorkouts(st).map(w => w.id), [a.id, b.id])
+  const before = st.unsynced
+  st = markSynced(st, a.id)
+  assert.ok(Math.abs(st.unsynced - (before - a.energy)) < 1e-6)
+  st = markSynced(st, a.id) // twice changes nothing
+  assert.ok(Math.abs(st.unsynced - (before - a.energy)) < 1e-6)
+  assert.deepEqual(pendingWorkouts(st).map(w => w.id), [b.id])
+  st = markSynced(st, b.id)
+  assert.ok(st.unsynced >= 0 && st.unsynced < 1e-6)
+})

@@ -1,0 +1,105 @@
+<template>
+  <div class="page">
+    <text class="name">{{L.name}}</text>
+    <image class="pet" src="{{frame}}" @click="poke" />
+    <div class="row {{pending ? 'send' : ''}}" @click="sync">
+      <image class="icon" src="/common/bolt.png" />
+      <text class="big">{{unsynced}}</text>
+      <text class="small">{{pending ? L.toSend + ' ›' : L.toSend}}</text>
+    </div>
+    <div class="btn" @click="start">
+      <text class="btn-text">{{L.start}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import { FRAME_COUNT, loadState, pendingWorkouts } from '../common/game.js'
+import { tr } from '../common/text.js'
+
+let animTimer = null
+let leaving = false // stops a double tap from opening two workouts
+
+export default {
+  private: {
+    frame: '/common/pet/idle0.png',
+    unsynced: 0,
+    pending: 0,
+    any: 0,
+    L: { name: 'Mochi', toSend: 'energy to send', start: 'Start' }
+  },
+  onInit() {
+    this.L = { name: tr(this, 'pet.name', 'Mochi'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start') }
+  },
+  onShow() {
+    leaving = false
+    loadState().then(state => {
+      this.unsynced = Math.floor(state.unsynced + 1e-6)
+      this.pending = pendingWorkouts(state).length
+      this.any = state.workouts.length
+    })
+    this.play('idle', 8)
+  },
+  onHide() {
+    this.stopAnim()
+  },
+  onDestroy() {
+    this.stopAnim()
+  },
+  // Tap the pet and it cheers once, then goes back to idling.
+  poke() {
+    this.play('cheer', 12, () => this.play('idle', 8))
+  },
+  // Tap the energy row to show waiting workouts as QR codes for the phone.
+  sync() {
+    if (leaving || !this.any) return
+    leaving = true
+    this.stopAnim()
+    router.push({ uri: 'sync' })
+  },
+  start() {
+    if (leaving) return
+    leaving = true
+    this.stopAnim()
+    router.push({ uri: 'workout' })
+  },
+  play(name, fps, onEnd) {
+    this.stopAnim()
+    let i = 0
+    this.frame = `/common/pet/${name}0.png`
+    animTimer = setInterval(() => {
+      i++
+      if (i >= FRAME_COUNT[name]) {
+        if (onEnd) { onEnd(); return }
+        i = 0
+      }
+      this.frame = `/common/pet/${name}${i}.png`
+    }, Math.round(1000 / fps))
+  },
+  stopAnim() {
+    if (animTimer) { clearInterval(animTimer); animTimer = null }
+  }
+}
+</script>
+
+<style>
+@import '../common/pet.css';
+.name {
+  color: #5b3b45;
+  font-size: 28px;
+  font-weight: bold;
+}
+.pet {
+  width: 200px;
+  height: 200px;
+}
+.send {
+  background-color: #ffe1ea;
+  border-radius: 28px;
+  padding-left: 14px;
+  padding-right: 18px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+</style>

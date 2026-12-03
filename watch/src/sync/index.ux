@@ -1,0 +1,139 @@
+<template>
+  <div class="page">
+    <text class="hint">{{hint}}</text>
+    <div class="qrbox" if="{{code && canQr}}">
+      <qrcode class="qr" value="{{code}}"></qrcode>
+    </div>
+    <text class="small empty" if="{{code && !canQr}}">{{oldText}}</text>
+    <text class="big empty" if="{{!code}}">{{emptyText}}</text>
+    <text class="small info">{{info}}</text>
+    <div class="btn" @click="sent">
+      <text class="btn-text">{{btnText}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import brightness from '@system.brightness'
+import device from '@system.device'
+import { loadState, saveSynced, pendingWorkouts, encodeWorkout, clock, whole } from '../common/game.js'
+import { tr } from '../common/text.js'
+
+// Shows waiting workouts one at a time as QR codes for the phone app to scan.
+// Opened with { id } from the summary to show that workout first (even a demo one, for testing).
+export default {
+  protected: {
+    id: ''
+  },
+  private: {
+    hint: 'Scan with PulsePal on your phone',
+    emptyText: 'Nothing to send',
+    btnText: 'Scanned',
+    code: '',
+    info: '',
+    list: [],
+    busy: false,
+    again: false,
+    canQr: true,
+    oldText: 'This watch can\'t show QR codes. Update the watch system.',
+    gone: false
+  },
+  onInit() {
+    this.hint = tr(this, 'sync.hint', 'Scan with PulsePal on your phone')
+    this.emptyText = tr(this, 'sync.empty', 'Nothing to send')
+    this.btnText = tr(this, 'sync.sent', 'Scanned')
+    this.oldText = tr(this, 'sync.old', 'This watch can\'t show QR codes. Update the watch system.')
+    // <qrcode> arrived in API level 2, the same level that added APILevel to getInfo().
+    try {
+      device.getInfo({ success: info => { if (info && info.APILevel === undefined) this.canQr = false } })
+    } catch (e) { /* keep showing the code */ }
+  },
+  onShow() {
+    this.gone = false
+    // The code has to stay readable while the phone focuses.
+    try { brightness.setKeepScreenOn({ keepScreenOn: true }) } catch (e) { /* ignore */ }
+    loadState().then(state => {
+      const list = pendingWorkouts(state)
+      const want = String(this.id || '')
+      if (want) {
+        const own = state.workouts.filter(w => w.id === want)[0]
+        const rest = list.filter(w => w.id !== want)
+        this.list = own ? [own].concat(rest) : list
+      } else this.list = list
+      // Nothing waiting: show the latest workout again, in case the phone didn't keep it.
+      this.again = false
+      if (!this.list.length && state.workouts.length) {
+        this.list = [state.workouts[state.workouts.length - 1]]
+        this.again = true
+      }
+      this.show()
+    })
+  },
+  onHide() {
+    this.gone = true
+    try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) { /* ignore */ }
+  },
+  show() {
+    const w = this.list[0]
+    if (!w) {
+      this.code = ''
+      this.info = ''
+      this.btnText = tr(this, 'summary.done', 'Done')
+      return
+    }
+    this.code = encodeWorkout(w)
+    const more = this.list.length > 1 ? `1/${this.list.length}  ` : ''
+    const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
+    this.info = more + (this.again ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
+    this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : this.again ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
+  },
+  // The player says the phone has it: mark it sent on the watch, then show the next one or leave.
+  sent() {
+    if (this.busy) return
+    const w = this.list[0]
+    if (!w || this.again) { router.back(); return }
+    this.busy = true
+    saveSynced(w.id).then(res => {
+      this.busy = false
+      if (this.gone) return
+      if (!res.ok) { this.info = tr(this, 'sync.failed', 'Could not save. Tap again.'); return }
+      this.list = this.list.slice(1)
+      if (!this.list.length) router.back()
+      else this.show()
+    })
+  }
+}
+</script>
+
+<style>
+@import '../common/pet.css';
+.hint {
+  color: #5b3b45;
+  font-size: 20px;
+  width: 290px;
+  text-align: center;
+}
+.qrbox {
+  width: 240px;
+  height: 240px;
+  margin-top: 6px;
+  background-color: #ffffff;
+  border-radius: 14px;
+  justify-content: center;
+  align-items: center;
+}
+.qr {
+  width: 216px;
+  height: 216px;
+  color: #000000;
+  background-color: #ffffff;
+}
+.empty {
+  margin-top: 40px;
+  margin-bottom: 40px;
+}
+.info {
+  margin-top: 6px;
+}
+</style>

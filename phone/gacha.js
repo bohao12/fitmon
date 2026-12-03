@@ -1,0 +1,125 @@
+/*
+ * PulsePal summons (gacha). Pure rules: odds, pity, the 10x guarantee, duplicates, shards and the shard shop.
+ * Functions change the save they are given; the caller saves it afterwards in one go.
+ *
+ *   summon(save, roster, count, rng) -> [{ id, rarity, isNew, rankUp, shards, pity }]
+ *   shopBuy(save, roster, id)        -> { ok, kind: 'new' | 'rank', price } or { ok: false, reason }
+ *   odds(roster)                     -> what the summon screen shows, built from the same table the roll uses
+ *
+ * save.owned: { petId: { sta, pow, spd, rank } }   save.gacha: { pity, shards, pulls, history }
+ * rng: a function returning a number in [0, 1).
+ * Works in Node (module.exports) and the browser (window.PulseGacha).
+ */
+(function (root) {
+  'use strict';
+
+  var COST = { 1: 100, 10: 900 };              // energy for one pull, and for ten (one free)
+  var RATES = [{ rarity: 3, p: 0.05 }, { rarity: 2, p: 0.25 }, { rarity: 1, p: 0.70 }];
+  var PITY = 40;                               // the 40th pull without a 3-star is a 3-star
+  var MAX_RANK = 5;                            // duplicates rank a pet up to here, +1 all stats each time
+  var DUP_SHARDS = { 1: 5, 2: 15, 3: 50 };     // shards for a duplicate that ranks a pet up
+  var MAXED_SHARDS = { 1: 15, 2: 45, 3: 150 }; // shards for a duplicate of a pet already at max rank
+  var SHOP_PRICE = { 1: 40, 2: 120, 3: 400 };  // shards to get a chosen pet, or rank one up
+  var HISTORY = 30;
+
+  // Starting stats per pet: sta, pow, spd. Rarer pets start stronger.
+  var BASE = {
+    mochi: [5, 4, 5], kumo: [3, 4, 7], kuma: [7, 4, 3],
+    kitsu: [5, 8, 6], pistachio: [8, 5, 6],
+    luna: [9, 9, 9]
+  };
+
+  function baseStats(id) {
+    var b = BASE[id] || [4, 4, 4];
+    return { sta: b[0], pow: b[1], spd: b[2], rank: 1 };
+  }
+
+  function ensure(save) {
+    save.owned = save.owned || {};
+    var g = save.gacha = save.gacha || {};
+    if (!(g.pity >= 0)) g.pity = 0;
+    if (!(g.shards >= 0)) g.shards = 0;
+    if (!(g.pulls >= 0)) g.pulls = 0;
+    if (!Array.isArray(g.history)) g.history = [];
+    return g;
+  }
+
+  function rollRarity(rng, minRarity) {
+    var r = rng(), acc = 0, rarity = 1;
+    for (var i = 0; i < RATES.length; i++) {
+      acc += RATES[i].p;
+      if (r < acc) { rarity = RATES[i].rarity; break; }
+    }
+    return Math.max(rarity, minRarity || 1);
+  }
+
+  function pick(rng, list) { return list[Math.min(list.length - 1, Math.floor(rng() * list.length))]; }
+
+  // Give a pet: new ones join at rank 1, duplicates rank up (or turn into shards at max rank).
+  function grant(save, pet) {
+    var g = ensure(save), own = save.owned[pet.id];
+    if (!own) {
+      save.owned[pet.id] = baseStats(pet.id);
+      return { isNew: true, rankUp: false, shards: 0 };
+    }
+    if (!(own.rank >= 1)) own.rank = 1;
+    if (own.rank < MAX_RANK) {
+      own.rank++;
+      own.sta++; own.pow++; own.spd++;
+      g.shards += DUP_SHARDS[pet.rarity];
+      return { isNew: false, rankUp: true, shards: DUP_SHARDS[pet.rarity] };
+    }
+    g.shards += MAXED_SHARDS[pet.rarity];
+    return { isNew: false, rankUp: false, shards: MAXED_SHARDS[pet.rarity] };
+  }
+
+  function summon(save, roster, count, rng) {
+    var g = ensure(save), out = [], highest = 0;
+    for (var i = 0; i < count; i++) {
+      var min = 1;
+      if (g.pity + 1 >= PITY) min = 3;                               // pity
+      else if (count === 10 && i === 9 && highest < 2) min = 2;      // 10x guarantee
+      var rarity = rollRarity(rng, min);
+      var pool = roster.filter(function (p) { return p.rarity === rarity; });
+      var pet = pick(rng, pool);
+      g.pity = rarity === 3 ? 0 : g.pity + 1;
+      g.pulls++;
+      highest = Math.max(highest, rarity);
+      var res = grant(save, pet);
+      var r = { id: pet.id, rarity: rarity, isNew: res.isNew, rankUp: res.rankUp, shards: res.shards, pity: g.pity };
+      out.push(r);
+      g.history.unshift({ id: pet.id, rarity: rarity, isNew: res.isNew });
+    }
+    if (g.history.length > HISTORY) g.history.length = HISTORY;
+    return out;
+  }
+
+  function shopBuy(save, roster, id) {
+    var g = ensure(save);
+    var pet = roster.filter(function (p) { return p.id === id; })[0];
+    if (!pet) return { ok: false, reason: 'unknown' };
+    var own = save.owned[id];
+    if (own && own.rank >= MAX_RANK) return { ok: false, reason: 'maxed' };
+    var price = SHOP_PRICE[pet.rarity];
+    if (g.shards < price) return { ok: false, reason: 'shards', price: price };
+    g.shards -= price;
+    if (own) { own.rank++; own.sta++; own.pow++; own.spd++; return { ok: true, kind: 'rank', price: price }; }
+    save.owned[id] = baseStats(id);
+    return { ok: true, kind: 'new', price: price };
+  }
+
+  function odds(roster) {
+    return RATES.map(function (t) {
+      var pets = roster.filter(function (p) { return p.rarity === t.rarity; });
+      return { rarity: t.rarity, p: t.p, each: pets.length ? t.p / pets.length : 0, pets: pets.map(function (p) { return p.id; }) };
+    });
+  }
+
+  var api = {
+    COST: COST, RATES: RATES, PITY: PITY, MAX_RANK: MAX_RANK, DUP_SHARDS: DUP_SHARDS, MAXED_SHARDS: MAXED_SHARDS,
+    SHOP_PRICE: SHOP_PRICE, BASE: BASE,
+    baseStats: baseStats, summon: summon, shopBuy: shopBuy, odds: odds, grant: grant
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PulseGacha = api;
+})(this);

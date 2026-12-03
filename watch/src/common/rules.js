@@ -1,0 +1,227 @@
+// Pure game rules for the watch: heart-rate zones, energy, saved-state shape.
+// The watch is the pet's companion screen and workout recorder; all battles happen on the phone.
+// No system imports here, so Node can test it (node --test from pulsepal/).
+
+// Prototype assumption: age 22. Max heart rate = 220 - age. The phone app will own this setting.
+export const AGE = 22
+export const MAX_HR = 220 - AGE
+
+// Zones by % of max heart rate. energyPerMin is what one minute in that zone earns.
+// fps: how fast the pet's animation plays; anim: which frames it uses.
+export const ZONES = [
+  { min: 0, name: 'Resting', color: '#9a7f88', energyPerMin: 0, anim: 'idle', fps: 8 },
+  { min: 0.5, name: 'Warm-up', color: '#7cc4ff', energyPerMin: 0.5, anim: 'run', fps: 6 },
+  { min: 0.6, name: 'Zone 2', color: '#1fae98', energyPerMin: 1, anim: 'run', fps: 8 },
+  { min: 0.7, name: 'Zone 3', color: '#e6a100', energyPerMin: 2, anim: 'run', fps: 11 },
+  { min: 0.8, name: 'Zone 4', color: '#ff9f43', energyPerMin: 3, anim: 'run', fps: 14 },
+  { min: 0.9, name: 'Zone 5', color: '#ff5c7a', energyPerMin: 3, anim: 'run', fps: 16 }
+]
+
+export const FRAME_COUNT = { idle: 12, run: 8, cheer: 10 }
+
+// Effort points per minute in each zone. A workout keeps its effort minute by minute, so the phone can
+// compare your best 10 minutes with an area leader's record. Keep in step with phone/leaders.js.
+export const EFFORT_PER_MIN = [0, 1, 2, 3, 4, 5]
+
+export const HR_FRESH_MS = 10000 // a reading older than this no longer counts
+export const MAX_TICK_MS = 5000 // a late timer can credit at most this much time at once
+export const MAX_WORKOUTS = 50
+
+export function zoneFor(hr) {
+  if (!hr) return 0
+  const pct = hr / MAX_HR
+  let z = 0
+  for (let i = 0; i < ZONES.length; i++) if (pct >= ZONES[i].min) z = i
+  return z
+}
+
+// The health service's data shape isn't documented. Prefer named heart-rate fields; only fall back to
+// other keys whose name looks like heart rate, so fields like 'quality' or 'accuracy' are never read as BPM.
+const HR_KEYS = ['heartRate', 'heart_rate', 'hr', 'bpm', 'value']
+const HR_NAME = /heart|^hr$|bpm|pulse/i
+const HR_HOLDER = /heart|^hr$|bpm|pulse|^data$|^samples?$|^result$|^value$/i // nested objects worth looking inside
+
+export function readHr(data) {
+  if (typeof data === 'number') return data >= 30 && data <= 230 ? Math.round(data) : 0
+  if (typeof data === 'string') return readHr(parseFloat(data))
+  if (data && typeof data === 'object') {
+    for (let i = 0; i < HR_KEYS.length; i++) {
+      if (data[HR_KEYS[i]] === undefined) continue
+      const v = readHr(data[HR_KEYS[i]])
+      if (v) return v
+    }
+    const keys = Object.keys(data)
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]
+      const v = data[k]
+      if (v && typeof v === 'object') { if (HR_HOLDER.test(k)) { const inner = readHr(v); if (inner) return inner } }
+      else if (HR_NAME.test(k)) { const n = readHr(v); if (n) return n }
+    }
+  }
+  return 0
+}
+
+export function clock(sec) {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s
+}
+
+// Floor for display without losing 2.9999999 to 2.
+export function whole(x) { return Math.floor(x + 1e-6) }
+
+// ---- a workout session ---------------------------------------------------------------------
+export function createSession(now) {
+  return {
+    startedAt: now,
+    lastTick: now,
+    zoneMs: ZONES.map(() => 0),
+    effortByMin: [], // effort points earned in each minute of the workout
+    hrSum: 0,
+    hrCount: 0,
+    peakZone: 0,
+    demo: false // sticky: once fake heart rate was used, the whole workout is a demo
+  }
+}
+
+// Advance the session to `now` with the current heart rate (0 = no fresh reading). Returns the zone.
+export function tickSession(s, now, hr) {
+  const dt = Math.max(0, Math.min(MAX_TICK_MS, now - s.lastTick))
+  s.lastTick = now
+  if (!hr) return 0
+  const z = zoneFor(hr)
+  s.zoneMs[z] += dt
+  // Credit the interval (now - dt, now] to the minutes it actually covers.
+  let t = now - dt - s.startedAt, end = now - s.startedAt
+  while (t < end) {
+    const minute = Math.max(0, Math.floor(t / 60000))
+    const upto = Math.min(end, (minute + 1) * 60000)
+    while (s.effortByMin.length <= minute) s.effortByMin.push(0)
+    s.effortByMin[minute] += EFFORT_PER_MIN[z] * (upto - Math.max(t, 0)) / 60000
+    t = upto
+  }
+  s.hrSum += hr
+  s.hrCount++
+  if (z > s.peakZone) s.peakZone = z
+  return z
+}
+
+export function energyOf(zoneMs) {
+  let e = 0
+  for (let z = 0; z < ZONES.length; z++) e += (zoneMs[z] || 0) / 60000 * ZONES[z].energyPerMin
+  return e
+}
+
+export function elapsedSec(s, now) { return Math.floor((now - s.startedAt) / 1000) }
+
+export function finishSession(s, now) {
+  const w = {
+    id: s.startedAt.toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+    at: s.startedAt,
+    sec: elapsedSec(s, now),
+    avgHr: s.hrCount ? Math.round(s.hrSum / s.hrCount) : 0,
+    energy: Math.round(energyOf(s.zoneMs) * 1000) / 1000,
+    zoneSec: s.zoneMs.map(ms => Math.round(ms / 1000)),
+    effortByMin: s.effortByMin.map(e => Math.round(e * 100) / 100),
+    peakZone: s.peakZone,
+    demo: s.demo
+  }
+  return w
+}
+
+// ---- saved state ----------------------------------------------------------------------------
+export function normalizeState(raw) {
+  const st = raw && typeof raw === 'object' ? raw : {}
+  return {
+    unsynced: typeof st.unsynced === 'number' && st.unsynced >= 0 ? st.unsynced : 0,
+    workouts: Array.isArray(st.workouts) ? st.workouts.filter(w => w && typeof w === 'object') : []
+  }
+}
+
+// Demo workouts are kept for the record but never add energy.
+// History keeps MAX_WORKOUTS; sent and demo workouts go first, so a workout still waiting for the
+// phone is only dropped when every kept workout is waiting.
+export function addWorkout(raw, w) {
+  const st = normalizeState(raw)
+  st.workouts.push(w)
+  while (st.workouts.length > MAX_WORKOUTS) {
+    let i = 0
+    while (i < st.workouts.length && isPending(st.workouts[i])) i++
+    st.workouts.splice(i < st.workouts.length ? i : 0, 1)
+  }
+  st.unsynced = waitingEnergy(st.workouts)
+  return st
+}
+
+// ---- sending workouts to the phone by QR code -------------------------------------------------
+// The watch can't reach the phone directly yet, so a finished workout is shown as a QR code and the
+// phone app scans it. Format (keep in step with phone/sync.js):
+//   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<demo 0|1>.<best>.<check>
+// best: the best 10 minutes of effort (all a leader challenge uses), 2 characters a minute,
+// effort x100 (0..500) written as two B64 digits. Short and exact however long the workout was.
+// check: catches misreads and casual edits only; anyone can read this code. Real anti-cheat needs a server.
+export const SYNC_PREFIX = 'PP1'
+// Optional: the phone app's https address (e.g. 'https://example.pages.dev/'). When set, the code is a
+// link, so the phone's normal camera or WeChat scanner opens the app and adds the workout.
+export const SYNC_URL = ''
+export const WINDOW_MIN = 10 // same as phone/leaders.js
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+export function checkOf(body) {
+  let h = 0x811c9dc5
+  const s = 'pulsepal|' + body
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0 // h * FNV prime, mod 2^32
+  }
+  return h.toString(36)
+}
+
+function b36(n) { return Math.max(0, Math.round(Number(n) || 0)).toString(36) }
+
+// The best WINDOW_MIN minutes in a row (the whole workout if it's shorter). Same rule as phone/leaders.js.
+export function bestWindow(effortByMin) {
+  const m = (Array.isArray(effortByMin) ? effortByMin : []).map(x => { x = Number(x); return isFinite(x) && x > 0 ? Math.min(5, x) : 0 })
+  if (m.length <= WINDOW_MIN) return m
+  let best = -1, start = 0, sum = 0
+  for (let i = 0; i < m.length; i++) {
+    sum += m[i]
+    if (i >= WINDOW_MIN) sum -= m[i - WINDOW_MIN]
+    if (i >= WINDOW_MIN - 1 && sum > best + 1e-9) { best = sum; start = i - WINDOW_MIN + 1 }
+  }
+  return m.slice(start, start + WINDOW_MIN)
+}
+
+export function encodeWorkout(w) {
+  const best = bestWindow(w.effortByMin).map(e => {
+    const v = Math.max(0, Math.min(500, Math.round(e * 100)))
+    return B64[v >> 6] + B64[v & 63]
+  }).join('')
+  const id = String(w.id || '').replace(/[^0-9a-z]/gi, '').slice(0, 24)
+  const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : 0, best].join('.')
+  const code = body + '.' + checkOf(body)
+  return SYNC_URL ? SYNC_URL + '#w=' + code : code
+}
+
+function isPending(w) { return !w.synced && !w.demo && !!w.id }
+
+// Workouts still waiting for the phone: saved, real (not demo) and not marked sent. Oldest first.
+export function pendingWorkouts(raw) {
+  return normalizeState(raw).workouts.filter(isPending)
+}
+
+// Energy waiting on the watch = the energy of the workouts still waiting, so the two can't drift apart.
+function waitingEnergy(workouts) {
+  let e = 0
+  workouts.forEach(w => { if (isPending(w)) e += Number(w.energy) || 0 })
+  return Math.round(e * 1000) / 1000
+}
+
+// The player tapped "Scanned" after the phone read it.
+export function markSynced(raw, id) {
+  const st = normalizeState(raw)
+  const w = st.workouts.filter(x => x.id === id)[0]
+  if (w) w.synced = true
+  st.unsynced = waitingEnergy(st.workouts)
+  return st
+}

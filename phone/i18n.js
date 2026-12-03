@@ -1,0 +1,215 @@
+/*
+ * PulsePal phone text in English and Chinese (简体中文).
+ * The English sentence is its own key, so anything not translated yet still shows in English.
+ *   t('Workout synced: +{e} energy', { e: 12 })
+ * Static text in index.html is translated by matching whole text nodes (apply()).
+ * Game data (pet names, skills, bot and leader lines) is swapped in place at load.
+ * Language: saved choice, else the phone's language (zh* -> Chinese). setLang() saves and reloads.
+ * Loads after the data modules and before app.js. Browser only (window.PulseI18n).
+ */
+(function (root) {
+  'use strict';
+  var KEY = 'pulsepal-lang';
+  var lang = 'en';
+  try { lang = localStorage.getItem(KEY) || ''; } catch (e) { lang = ''; }
+  if (lang !== 'en' && lang !== 'zh') lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+
+  var ZH = {
+    // header, tabs, home
+    'Home': '主页', 'Train': '训练', 'Summon': '召唤', 'Battle': '对战', 'Team': '队伍',
+    'Tap me': '点我', 'From your watch': '来自手表', 'energy comes from heart-rate zones': '能量来自心率区间',
+    'Sync a sample workout': '同步一次示例运动', 'Sample data until the server sync is built.': '服务器同步完成前，这里使用示例数据。',
+    'Stats': '属性', 'battle power {n}': '战力 {n}', 'Energy from your workouts': '运动获得的能量', 'Shards from duplicate pets': '重复萌宠换来的碎片',
+    '{kind}, {min} min': '{kind} {min} 分钟', '{t} · avg {hr} bpm': '{t} · 平均 {hr} 次/分', 'Run': '跑步', 'Gym': '健身', 'Just now': '刚刚',
+    'Today, {time}': '今天 {time}', 'Yesterday, {time}': '昨天 {time}',
+    'Workout synced: +{e} energy': '运动已同步：+{e} 能量', 'Workout synced: +{e} energy. Challenge time!': '运动已同步：+{e} 能量。开始挑战！',
+    'This workout was already synced': '这次运动已经同步过了',
+    'Progress can\'t be saved in this browser': '这个浏览器无法保存进度',
+    // stats and training
+    'Stamina': '耐力', 'Power': '力量', 'Speed': '速度',
+    'Training drills': '训练项目', 'Endurance laps': '耐力跑圈', 'Long, steady effort.': '长时间稳定发力。',
+    'Power intervals': '力量间歇', 'Short, hard bursts.': '短时间爆发。', 'Sprint starts': '冲刺起跑', 'Fast feet off the line.': '起跑要快。',
+    '+{n} {stat}': '+{n} {stat}',
+    'Daily bonus: {n} double drill left': '每日加成：还剩 {n} 次双倍训练', 'Daily bonus: {n} double drills left': '每日加成：还剩 {n} 次双倍训练',
+    'Daily bonus done. See you tomorrow!': '今日加成已用完，明天见！',
+    'The first {n} drills each day give +2.': '每天前 {n} 次训练 +2。',
+    'Streak: {n} day': '连续训练 {n} 天', 'Streak: {n} days': '连续训练 {n} 天', 'Train today to start a streak.': '今天训练，开始连续记录。',
+    'Not enough energy. Time to move!': '能量不够啦，去运动吧！',
+    '+{n} {stat} for {pet}': '{pet} {stat} +{n}', '+{n} {stat} for {pet} (daily bonus)': '{pet} {stat} +{n}（每日加成）',
+    'Stamina gives HP in battle, Power gives damage, Speed lets your pet act more often, dodge and land critical hits.': '耐力增加生命值，力量增加伤害，速度让萌宠出手更快、更容易闪避和暴击。',
+    // summon
+    'Spirit capsule': '萌宠扭蛋', '1 pull': '抽 1 次', '10 pulls': '抽 10 次', '{n} of {total} pets': '已收集 {n}/{total}',
+    'Your next summon is a ★★★!': '下一次必出 ★★★！', '★★★ guaranteed within {n} summons': '{n} 次内必出 ★★★',
+    'Base odds': '基础概率', '{stars} any': '{stars} 合计',
+    'A 10× summon always has a ★★ or better: if the first nine are all ★, the tenth is a ★★ (95%) or ★★★ (5%). The ★★★ guarantee comes first. A pet you already have ranks up (+1 to every stat, up to rank 5) and gives shards.':
+      '十连必出 ★★ 或以上：前九个都是 ★ 时，第十个为 ★★（95%）或 ★★★（5%）。★★★ 保底优先。已拥有的萌宠会升阶（全属性 +1，最高 5 阶）并给碎片。',
+    'Shard shop': '碎片商店', 'pick the pet you want': '挑你想要的萌宠', 'Recent summons': '最近召唤', 'No summons yet': '还没有召唤过',
+    'Max rank': '已满阶', 'Rank {a} → {b}': '{a} 阶 → {b} 阶', 'Not in your team yet': '还未拥有', ' · new': ' · 新',
+    'New pet!': '新萌宠！', 'Welcome back!': '欢迎回来！', 'Joined your team.': '加入了你的队伍。',
+    'Rank up! {pet} is now rank {rank}: +1 to every stat. +{shards} shards.': '升阶！{pet} 升到 {rank} 阶：全属性 +1。碎片 +{shards}。',
+    '{pet} is at max rank: +{shards} shards.': '{pet} 已满阶：碎片 +{shards}。',
+    '★★★ pulled!': '抽到 ★★★！', '10× summon': '十连召唤', 'NEW': '新', 'RANK UP': '升阶',
+    '{n} new pet · +{s} shards': '{n} 只新萌宠 · 碎片 +{s}', '{n} new pets · +{s} shards': '{n} 只新萌宠 · 碎片 +{s}',
+    'Nice!': '好耶！', 'Make partner': '设为搭档', 'Not enough shards yet': '碎片还不够', 'Already at max rank': '已经满阶了',
+    '{pet} joined your team!': '{pet} 加入了你的队伍！', '{pet} ranked up: +1 to every stat': '{pet} 升阶：全属性 +1',
+    // team and skills
+    'Your team': '我的队伍', 'Tap a pet to make it your partner. Your partner trains, battles and runs on your watch.': '点一只萌宠设为搭档。搭档会训练、对战，还会在手表上陪你跑步。',
+    'Partner': '搭档', 'Summon to unlock': '召唤解锁', 'Skills': '技能', '{pet}\'s skills': '{pet} 的技能', 'Active': '主动', 'Passive': '被动',
+    '{pet} is {stars}. Rarer pets have stronger skills.': '{pet} 是 {stars}。越稀有的萌宠技能越强。',
+    '{pet} is your partner now': '{pet} 现在是你的搭档',
+    // battle tab
+    'Area leaders near you': '附近的区域霸主', 'Use my location': '使用我的位置', 'Following you': '正在跟随你的位置',
+    'Test: pretend I\'m there': '测试：假装我在现场', 'Bot ladder': '练习赛',
+    'Practice here. Pets fight on their own with their trained stats; you fire the special skill when its meter is full (or switch on Auto). Beat a bot to unlock the next one; the first win gives energy.':
+      '在这里练习。萌宠会用训练出的属性自动战斗；技能条满了就点技能（或者打开自动）。打赢一个才能解锁下一个，首胜有能量奖励。',
+    '{w} W · {l} L': '{w} 胜 · {l} 负', '{a} led · {w} W · {l} L': '占领 {a} · {w} 胜 · {l} 负',
+    'Locked': '未解锁', 'Fight': '再战', 'Battle!': '开战！', '{title} · power {p}': '{title} · 战力 {p}', 'win ~{p}': '胜率约 {p}',
+    'beaten': '已击败', 'first win +{n} energy': '首胜 +{n} 能量', 'Beat the bot before this one first': '先打赢前一个对手',
+    'Showing a sample area. Tap “Use my location” to see the leaders around you.': '正在显示示例区域。点“使用我的位置”查看你附近的霸主。',
+    'Go within {m} m of a leader, tap Challenge, then beat their workout record.': '走到霸主 {m} 米内，点“挑战”，然后用运动打破他的纪录。',
+    'Yours': '你的', 'Waiting': '等待中', 'Challenge': '挑战', 'Go there': '去那里',
+    'You lead this area · your record {s}': '你是这里的霸主 · 你的纪录 {s}', '{title} · {d} · record <b>{s}</b> · +{r}': '{title} · {d} · 纪录 <b>{s}</b> · +{r}',
+    'You lead this area. Others must beat your record {s}': '你是这里的霸主。别人要打破你的纪录 {s}',
+    'Do a workout now to settle the challenge': '现在去运动来完成挑战',
+    '{name} is {d} away. Go there to challenge!': '{name} 在 {d} 外，过去挑战吧！', 'Get within {m} m of {name} to challenge': '走到 {name} {m} 米内才能挑战',
+    'New challenge: {name} (the old one is dropped)': '新挑战：{name}（旧挑战已取消）', 'Challenge on! Beat {s} within {h} h': '挑战开始！{h} 小时内打破 {s}',
+    'This browser can\'t share location': '这个浏览器无法提供位置', 'Location is off. Showing the sample area.': '定位已关闭，显示示例区域。',
+    // challenge card
+    'Challenge: {name}': '挑战：{name}', '{h}h {m}m to start': '剩余 {h} 小时 {m} 分', 'time is up': '时间到了',
+    'Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.':
+      '现在戴上手表开始运动。你最好的 10 分钟超过 <b>{s}</b>，就能占领这片区域并获得 +{r} 能量。这里不看萌宠属性，只看你的努力。',
+    'No new workouts count now. A workout you started in time still counts when it syncs (within a day).': '现在开始的运动不再计入。按时开始的运动在一天内同步仍然有效。',
+    'Their best 10 min': '对方最佳 10 分钟', 'Effort per minute: zone 1 = 1 … zone 5 = 5, so 10 minutes in zone 3 scores 30.': '每分钟努力值：1 区 = 1 … 5 区 = 5，所以在 3 区跑 10 分钟得 30 分。',
+    'Test: easy workout': '测试：轻松运动', 'Test: hard workout': '测试：高强度运动', 'Give up': '放弃',
+    'Challenge cancelled': '挑战已取消', 'Your leader challenge ran out of time': '霸主挑战超时了',
+    // arena
+    'Leave': '离开', 'Skip': '跳过', 'Back': '返回', 'Rematch': '再来一局', 'Auto': '自动', 'Skill': '技能', 'VS': 'VS',
+    'Next turn!': '下回合！', 'Tap!': '点我！', 'charging {p}%': '充能 {p}%',
+    '{opp}: “{line}”': '{opp}：“{line}”', '{title} · their {pet} knows {skill}': '{title} · 对方的 {pet} 会 {skill}',
+    'Best 10 minutes: you {a} vs their record {b}. Each round is one minute of effort.': '最佳 10 分钟：你 {a}，对方纪录 {b}。每回合是一分钟的努力。',
+    'Workout duel': '运动对决', 'Minute {n} / {total}': '第 {n} / {total} 分钟', 'Area leader · tier {n}': '区域霸主 · {n} 级',
+    '{pet} is stunned and loses a turn!': '{pet} 被晕住了，跳过一回合！', 'You': '你',
+    'Your minute {n}:': '你的第 {n} 分钟：', '{name}’s minute {n}:': '{name} 的第 {n} 分钟：', 'effort {e}': '努力值 {e}', ', huge!': '，超猛！',
+    'Best 10 minutes: you {a} · {name} {b}': '最佳 10 分钟：你 {a} · {name} {b}',
+    'Train every day (or bring a pet with stronger skills) and come back.': '每天坚持训练（或者换一只技能更强的萌宠）再来吧。',
+    'First win! +{n} energy.': '首胜！+{n} 能量。', ' Next bot unlocked.': '下一个对手已解锁。', ' Ladder cleared!': '练习赛全部通关！', 'You won.': '你赢了。',
+    'You lead this area now! +{n} energy. Your workout is the record to beat.': '你成为这片区域的霸主了！+{n} 能量。你的运动成为新的纪录。',
+    'Your best 10 minutes were not enough. Challenge again and push harder.': '你的最佳 10 分钟还差一点。再挑战一次，加把劲！',
+    'Victory!': '胜利！', 'Defeat': '失败', 'You win!': '你赢了！', 'You lost.': '你输了。', ' (Decided on HP left.)': '（按剩余生命判定。）',
+    'You left the fight: it counts as a loss': '你离开了战斗，算作失败',
+    'My record stands. Show me your workout!': '我的纪录还在。让我看看你的运动！', 'My record holds. Train and try again!': '纪录守住了。练好了再来！',
+    'Your workout beat mine. The area is yours!': '你的运动赢了我。这片区域归你了！',
+    "{owner}'s {pet}": '{owner}的{pet}',
+    'Language': '语言',
+    // syncing from the watch by QR code
+    'Scan watch QR': '扫描手表二维码', 'Add a sample workout (test)': '添加示例运动（测试）',
+    'After a workout, tap “To phone” on the watch, then scan its code here.': '运动结束后，在手表上点“传到手机”，再在这里扫码。',
+    'Scan the watch': '扫描手表', 'Cancel': '取消', 'Use a photo': '用照片',
+    'Point the camera at the QR code on your watch.': '把摄像头对准手表上的二维码。',
+    'The live camera needs an https page. Tap “Use a photo” and take a picture of the watch.': '实时摄像头需要 https 网页。请点“用照片”，给手表拍一张照片。',
+    'Camera is blocked. Allow it in the browser, or tap “Use a photo”.': '摄像头被禁止了。请在浏览器里允许，或者点“用照片”。',
+    'Could not load the QR reader. Check your connection.': '扫码工具加载失败，请检查网络。',
+    'This code is from a newer watch app. Update PulsePal on your phone.': '这个二维码来自更新版本的手表应用，请更新手机上的 PulsePal。',
+    "The code didn't read cleanly. Hold the phone steady and try again.": '二维码没有读清楚，请拿稳手机再试一次。',
+    "That isn't a PulsePal workout code.": '这不是 PulsePal 的运动二维码。',
+    'Reading the photo…': '正在读取照片…', 'Could not read that photo.': '无法读取这张照片。',
+    'No QR code found in that photo. Fill the frame with the watch and try again.': '照片里没有找到二维码。让手表占满画面再试一次。',
+    'This workout is dated in the future. Check the time on your watch.': '这次运动的时间在未来，请检查手表的时间。',
+    'Demo workout added: fake heart rate earns no energy': '已添加演示运动：模拟心率不计能量',
+    'Crit!': '暴击！', 'Workout': '运动', 'demo': '演示', '{m}/{d}, {time}': '{m}月{d}日 {time}',
+    "Couldn't save on this phone, so the workout wasn't added. Try again.": '手机上无法保存，这次运动没有加上。请再试一次。',
+    'No workouts yet. Do one with your watch, then scan it here. You start with 240 energy to try a summon.': '还没有运动记录。戴着手表运动，然后在这里扫码。你有 240 点初始能量，可以先试试召唤。',
+    'Tap a pet to make it your partner. Your partner trains and battles here. The watch shows Mochi for now.': '点一只萌宠设为搭档。搭档在这里训练和对战。手表上暂时显示麻薯。'
+  };
+
+  // ---- game data ----
+  var DATA_ZH = {
+    pets: {
+      mochi: ['麻薯', '开心的蹦蹦兔'], kumo: ['云朵', '飞毛腿小猫'], kuma: ['熊熊', '耐力满满'],
+      kitsu: ['狐狐', '力量突袭'], pistachio: ['开心果', '活力无限'], luna: ['露娜', '月光马拉松']
+    },
+    skills: {
+      bouncy: ['弹弹弹', '闪避率 +6%。'], moonhop: ['月亮跳', '高高跳起：1.8 倍伤害，无法闪避。'],
+      headstart: ['抢跑', '每场战斗开始时技能条就有一半。'], blitz: ['胡须连击', '两次快速挥爪，每次 1.1 倍伤害。'],
+      thickfur: ['厚毛皮', '受到的伤害减少 6%。'], honeyslam: ['蜂蜜猛击', '1.5 倍伤害，无法闪避，然后回复 5% 生命。'],
+      sly: ['狡黠', '暴击率 +6%；暴击伤害从 1.5 倍提高到 1.7 倍。'], emberfeint: ['火花虚招', '1.4 倍伤害，无法闪避，对手跳过下一回合。'],
+      regen: ['再生', '每次自己行动后回复 1.2% 生命。'], mistbreath: ['雾之吐息', '1.7 倍伤害，无法闪避，然后回复 6% 生命。'],
+      starlight: ['星光', '每场一次，生命低于 30% 时：回复 20% 生命并充满技能条。'], shootingstar: ['流星', '三次星星打击，每次 0.8 倍伤害，无法闪避。'],
+      basic: ['强力一击', '2 倍伤害，无法闪避。']
+    },
+    bots: {
+      b1: ['小皮', '公园慢跑者', '第一次比赛？我也是！一起玩吧。', '差一点！慢跑几次就能赢我。', '哇，你好快！打得好！'],
+      b2: ['扎拉', '短跑选手', '一眨眼我们就跑没影了。准备好了吗？', '太快了吧！多练练冲刺。', '你跟上了！佩服。'],
+      b3: ['布兰', '山径徒步者', '慢慢来，稳稳走，我们从不累。', '先练好耐力，再回来。', '漂亮的收尾。走得好，朋友。'],
+      b4: ['朱诺', '间歇训练教练', '努力、休息、重复。出发！', '很努力！试试间歇训练。', '动作标准，我为你骄傲！'],
+      b5: ['奥迪尔', '铁人三项选手', '游泳、骑车、跑步，然后对战！', '继续练，你很接近了！', '这一局是你应得的。太强了！'],
+      b6: ['苍空', '田径队队长', '夜晚的跑道属于我们。来吧。', '还不够。在星空下训练吧。', '现在你是队长了。不可思议！']
+    },
+    attack: {
+      bunny: ['弹跳攻击！', '蹦蹦蹦！', '兔兔冲撞！'], cat: ['快速一爪！', '扑上去！', '疯狂跑酷！'], bear: ['熊抱！', '稳稳一踏！', '向前翻滚！'],
+      fox: ['偷偷冲刺！', '甩尾巴！', '快速虚招！'], dragon: ['拍翅膀！', '尾巴旋转！', '喷一口蒸汽！'], starcat: ['星星爪！', '月光飞扑！', '闪闪冲刺！']
+    },
+    leaderTitles: ['公园霸主', '街头飞人', '街区队长', '山径老大', '路口冠军', '广场守护者', '河边王牌', '山坡大师'],
+    leaderLines: [
+      ['这是我的地盘。让我看看你的训练！', '变强了再来，我就在这里等你。', '今天这个位置是你的了。跑得好！'],
+      ['你真的跑过来了？佩服。', '腿不错，但还不够。练好了再来！', '哇，今天整个区域都在为你欢呼！'],
+      ['这附近的跑者都认识我。', '今天不行。继续运动，下次再来。', '好吧好吧，你是真厉害。'],
+      ['我日出就来跑了，你呢？', '早起的人赢比赛。定个闹钟吧！', '好吧，清晨也归你了。'],
+      ['教练模式开启。给我看你最好的 10 分钟！', '姿势不错，再加两分钟高强度。', '配速就该这样。我为你骄傲！'],
+      ['嘘，我的萌宠在睡觉。快速比一场？', '哈欠……还是我的。休息好再来！', '现在完全醒了。跑得漂亮！'],
+      ['我的心为这座山坡跳动。你的呢？', '山坡今天还是我的。', '山坡向你低头了。好好守护它。'],
+      ['打破我的纪录，午饭我请。', '先多练练，再一起吃饭。说定了？', '你赢了。我欠你一碗面！'],
+      ['嗯……你好。我每天都在这里训练……', '哦！我赢了？谢谢你来比赛！', '你太厉害了。这个位置给你。'],
+      ['灯光！观众！我们的大对决！', '大幕落下，胜利属于我！', '新星升起。鞠个躬吧！']
+    ]
+  };
+
+  function fill(s, vars) {
+    return vars ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; }) : s;
+  }
+  function t(en, vars) { return fill(lang === 'zh' && ZH[en] != null ? ZH[en] : en, vars); }
+
+  // Swap the game's display data to Chinese. Game logic only uses ids, never these names.
+  function swapData() {
+    if (lang !== 'zh') return;
+    var P = root.PulsePet, B = root.PulseBattle, L = root.PulseBattleLines, LD = root.PulseLeaders;
+    if (P) P.ROSTER.forEach(function (p) { var z = DATA_ZH.pets[p.id]; if (z) { p.name = z[0]; p.tag = z[1]; } });
+    if (B) Object.keys(B.SKILLS).forEach(function (k) {
+      var s = B.SKILLS[k];
+      ['passive', 'active'].forEach(function (w) { var z = DATA_ZH.skills[s[w].id]; if (z) { s[w].name = z[0]; s[w].desc = z[1]; } });
+    });
+    if (B && B.NO_SKILLS) { var z = DATA_ZH.skills.basic; B.NO_SKILLS.active.name = z[0]; B.NO_SKILLS.active.desc = z[1]; }
+    if (L) {
+      Object.keys(DATA_ZH.bots).forEach(function (id) {
+        var b = L.bots[id], z = DATA_ZH.bots[id];
+        if (b) { b.name = z[0]; b.title = z[1]; b.intro = z[2]; b.win = z[3]; b.lose = z[4]; }
+      });
+      Object.keys(DATA_ZH.attack).forEach(function (k) { L.attack[k] = DATA_ZH.attack[k]; });
+    }
+    if (LD && LD.TITLES) DATA_ZH.leaderTitles.forEach(function (s, i) { if (i < LD.TITLES.length) LD.TITLES[i] = s; });
+    if (LD && LD.LINES) DATA_ZH.leaderLines.forEach(function (z, i) { if (LD.LINES[i]) { LD.LINES[i].intro = z[0]; LD.LINES[i].win = z[1]; LD.LINES[i].lose = z[2]; } });
+  }
+
+  // Translate static page text: whole text nodes and a few attributes.
+  function apply(el) {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    if (lang !== 'zh') return;
+    var walker = document.createTreeWalker(el || document.body, NodeFilter.SHOW_TEXT), n, list = [];
+    while ((n = walker.nextNode())) list.push(n);
+    list.forEach(function (node) {
+      var raw = node.nodeValue, key = raw.trim();
+      if (key && ZH[key] != null) node.nodeValue = raw.replace(key, ZH[key]);
+    });
+    document.querySelectorAll('[title],[aria-label]').forEach(function (e) {
+      ['title', 'aria-label'].forEach(function (a) { var v = e.getAttribute(a); if (v && ZH[v] != null) e.setAttribute(a, ZH[v]); });
+    });
+    document.title = 'PulsePal 心跳萌宠';
+  }
+  function setLang(l) {
+    try { localStorage.setItem(KEY, l); } catch (e) { /* the choice just won't be remembered */ }
+    location.reload();
+  }
+
+  swapData();
+  root.PulseI18n = { get lang() { return lang; }, t: t, apply: apply, setLang: setLang, ZH: ZH };
+})(this);

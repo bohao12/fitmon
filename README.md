@@ -1,0 +1,48 @@
+# PulsePal prototype (throwaway)
+
+Exercise with your watch on to earn energy. On the phone you spend that energy on summon capsules (new pets) or on training your partner's stats, then battle bot trainers (semi-auto: you fire the skill). Your pet runs on the watch while you work out. Every map area near you has a leader: challenge them, then beat their workout record with a fresh workout to take the area. All battles are on the phone; the watch keeps you company and records workouts.
+
+Plan and next iterations: `docs/ROADMAP.md`. Tests: `node --test` from this folder.
+
+## Folders
+
+- `art/`: the pets as 32×32 pixel art, built in code. `pet.js` holds the six species and every animation (idle, run, cheer on the watch; attack, hit, faint in phone battles). `node render-pet.js` writes the watch frames (`watch/src/common/pet/`, 200 px = exactly 5×), the icons and `art/out/pet-preview.png`, and copies `pet.js` into `phone/`. `node render-sheet.js` draws the design sheet (`out/pet-sheet.png`). The retired soft style is in `pet-soft.js`; earlier tries (anime girl `character.js`, pixel girl `bust.js`) are kept for reference.
+- `watch/`: the Vela quick app. Home (your pet idles; tap it to cheer), Workout (it runs faster as your heart rate climbs, energy counts up) and Summary. Pure rules are in `src/common/rules.js`.
+- `phone/`: the phone app prototype (open `index.html` through any local web server). Rules are plain modules with tests: `gacha.js` (summons, pity, duplicates, shards), `battle.js` (semi-auto battle, pet skills in `SKILLS`, the bot ladder, every balance number in `TUNE`), `leaders.js` (area leaders on a map grid, best-10-minute effort and the workout duel; uses Leaflet + OpenStreetMap), `game.js` (save data and every action), `battle-lines.js` (dialogue). `app.js` draws the screens. Workouts arrive from the watch by QR code (`sync.js`); generated leaders stand in until the server exists.
+
+## Build and install the watch app
+
+```
+cd watch
+npm install
+npm run build
+```
+
+The package lands in `watch/dist/com.pulsepal.watch.debug.0.1.0.rpk`. Install it with AstroBox.
+
+## Run it on your phone
+
+The phone app is static files. On the same Wi-Fi as your PC:
+
+```
+python -m http.server 8765 --bind 0.0.0.0 --directory phone
+```
+
+Then open `http://<your PC's IP>:8765` on the phone. Over plain http, the browser blocks location and the live camera: the map stays on the sample area and scanning uses **Use a photo**. For the live camera and real location, put the `phone` folder on any https static host (Cloudflare Pages, Netlify, GitHub Pages).
+
+## Watch to phone: QR code
+
+After a workout, tap **To phone** on the watch summary (or tap the energy row on the watch's Home). On the phone, tap **Scan watch QR**, then tap **Scanned** on the watch. The same workout never pays twice. Workouts with the fake heart rate arrive as demos with no energy. Details: `docs/ROADMAP.md`, iteration 1c.
+
+## Things to check on the real watch
+
+- **Heart rate:** the workout screen reads it with `@service.health`, the same call the Xiaomi sample uses. The sample doesn't show what the data looks like, so the code takes the first number between 30 and 230. If no reading arrives within 8 s, the screen says so. Tap the heart to switch to a fake heart rate so you can still try everything.
+- **Screen:** it stays on during a workout and goes back to normal at Finish.
+- **Energy rules:** max heart rate is taken as 220 − 22 for now. One minute earns 0.5 in warm-up (50–60%), 1 in zone 2, 2 in zone 3 and 3 in zones 4–5, counted from real elapsed time. A workout where the fake heart rate was used is a demo and keeps no energy.
+- **Saved workouts:** they're kept on the watch in storage key `state` (last 50, with seconds per zone and effort per minute). Each is marked `synced` once you tap **Scanned**.
+- **QR code:** the `<qrcode>` component needs Vela API level 2. Check that the code shows and that the phone reads it from about 15–25 cm.
+
+## Languages
+
+- **Phone**: English and Simplified Chinese (`phone/i18n.js`). Chinese is the default on phones set to Chinese; the 中/EN button in the header switches and remembers the choice. The English sentence is the key, so untranslated text falls back to English.
+- **Watch**: `watch/src/i18n/defaults.json` (English) and `zh-CN.json`, picked by the watch's system language. Pages read them through `common/text.js` (`tr()`), which falls back to English. Check on a real watch that `$t` works.

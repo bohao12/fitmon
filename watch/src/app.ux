@@ -1,0 +1,10 @@
+<script>
+export default {
+  onCreate() {
+    console.log('[PulsePal] app start')
+  },
+  onError(err) {
+    console.log(`[PulsePal] error: ${err.message}`)
+  }
+}
+</script>

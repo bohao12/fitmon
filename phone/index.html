@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulsePal Phone Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* A bright, playful sports-day game. Mint field, coral track, pink actions, sun-yellow energy, violet shards.
+   M PLUS Rounded 1c for display, Nunito for text. One phone column, scene on top, cards below, tab bar pinned. */
+:root{color-scheme:light dark;--bg:light-dark(#36c7b2,#14111f);--app:light-dark(#f5fbfa,#1d1830);--card:light-dark(#ffffff,#2a2342);--ink:light-dark(#2a1d2b,#f4eefc);--soft:light-dark(#6d6070,#b9add0);--line:light-dark(#e2eeeb,#3a3157);--sky1:light-dark(#8fdcff,#231b4d);--sky2:light-dark(#e6fbff,#4b3a7a);--grass:light-dark(#7ee0a8,#2f6b5a);--hill:light-dark(#4fd1b9,#2b4f63);--pink:#ff7d9e;--mint:#36c7b2;--sun:#ffd447;--violet:#8b6cf0;--track:#ff8a73;--ok:#1fae98;--r1:#36c7b2;--r2:#7cc4ff;--r3:#ffc531}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important} /* class display rules must never beat the hidden attribute */
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;display:flex;justify-content:center;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.app{position:relative;width:min(430px,100%);height:100%;background:var(--app);display:flex;flex-direction:column;overflow:hidden}
+@media(min-width:600px){.app{height:calc(100% - 32px);margin-block:16px;border-radius:30px;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}}
+.top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 10px;gap:10px}
+.who{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.who b{font:800 26px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;letter-spacing:-.02em}
+.stars{color:#f5b400;font-size:15px;white-space:nowrap}
+.pill{font-size:13px;font-weight:800;background:var(--line);padding:2px 8px;border-radius:99px;white-space:nowrap}
+.wallet{display:flex;gap:6px}
+.coin{display:flex;align-items:center;gap:4px;background:#2a1d2b;font-weight:800;padding:6px 11px 6px 8px;border-radius:99px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:15px}
+.coin svg{width:17px;height:17px;flex:none}
+.coin.en{color:var(--sun)}.coin.en svg{fill:var(--sun)}
+.coin.sh{color:#c9b8ff}.coin.sh svg{fill:#c9b8ff}
+.coin.lang{color:#fff;padding:6px 11px;min-width:40px;justify-content:center}
+main{flex:1;overflow-y:auto;padding:0 16px 16px}
+.scene{position:relative;height:280px;border-radius:24px;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2))}
+.scene.short{height:220px}
+.scene>svg.bg,.girlbox>svg.bg,.arena>svg.bg{position:absolute;inset:0;width:100%;height:100%}
+.girl{position:absolute;left:50%;bottom:0;height:84%;aspect-ratio:1;transform:translateX(-50%);cursor:pointer}
+.girl svg,.mini svg,.fighter svg{width:100%;height:100%;display:block}
+.fighter svg{overflow:visible} /* attacks dash outside the pet's own box */
+.hint{position:absolute;right:12px;top:10px;font-size:13px;font-weight:700;background:color-mix(in srgb,var(--card) 85%,transparent);padding:3px 10px;border-radius:99px}
+.card{background:var(--card);border-radius:20px;padding:14px 16px;margin-top:12px;border:1px solid var(--line)}
+h2{font:800 18px/1.2 "M PLUS Rounded 1c",Nunito,sans-serif;margin:0 0 8px;letter-spacing:-.01em;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h2 small{font:700 13px Nunito,sans-serif;color:var(--soft)}
+.note{font-size:13px;color:var(--soft);margin:8px 0 0}
+.stat{display:grid;grid-template-columns:72px minmax(0,1fr) 28px;align-items:center;gap:10px;margin:7px 0;font-weight:700;font-size:15px}
+.bar{height:12px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;transition:width .5s}
+.stat span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.feed li:first-child{border-top:0}
+.ico{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--pink) 18%,transparent)}
+.ico.boss{background:color-mix(in srgb,var(--violet) 22%,transparent)}
+.ico svg{width:22px;height:22px;fill:var(--pink)}
+.ico.boss svg{fill:var(--violet)}
+.feed b{display:block;font-size:15px}
+.feed small{color:var(--soft);font-size:13px}
+.gain{display:flex;align-items:center;gap:2px;font-weight:800;white-space:nowrap}
+.btn{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap;width:100%;min-height:48px;border-radius:16px;background:var(--pink);color:#fff;font-weight:800;font-size:16px;margin-top:10px;padding:0 12px}
+.btn:active{transform:translateY(1px)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn svg{width:17px;height:17px;fill:#fff;flex:none}
+.btn.violet{background:var(--violet)}
+.btn.ghost{background:var(--line);color:var(--ink)}.btn.ghost svg{fill:var(--ink)}
+.btn.small{min-height:38px;font-size:14px;margin:0;width:auto;border-radius:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn.small.wide{width:100%;margin-top:8px}
+#challenge .row2{margin-top:8px}
+.feed li.empty{display:block;font-size:14px;color:var(--soft);padding:6px 0}
+.feed em.demo{font-style:normal;font-size:11px;font-weight:800;color:var(--soft);background:var(--line);border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:1px}
+.scanbox .cam{position:relative;margin:0 16px;aspect-ratio:1;border-radius:18px;overflow:hidden;background:#000}
+.scanbox .cam[hidden]{display:none}
+.scanbox video{width:100%;height:100%;object-fit:cover;display:block}
+.scanbox .aim{position:absolute;inset:16%;border:3px solid #fff;border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.scanbox #scan-msg{margin:12px 16px 4px;min-height:3em}
+.scanbox label.btn{cursor:pointer}
+.drill{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.drill+.drill{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.drill b{font-size:16px}
+.drill small{grid-column:1;color:var(--soft);font-size:13px}
+.drill .btn{grid-row:1/3;grid-column:2;width:auto;padding:0 14px;margin:0;font-size:15px}
+.capsule{position:absolute;left:50%;bottom:4%;width:62%;height:auto;transform:translateX(-50%)}
+.capsule.shake{animation:shake .12s linear 7}
+.capsule #lid{transition:transform .35s ease-in,opacity .35s}
+.capsule.open #lid{transform:translate(0,-70px) rotate(-14deg);opacity:0}
+.glow{position:absolute;left:50%;bottom:22%;width:40px;height:40px;margin-left:-20px;border-radius:50%;background:radial-gradient(#fff,var(--sun) 40%,transparent 70%);transform:scale(0);transition:transform .45s ease-out}
+.glow.on{transform:scale(9)}
+@keyframes shake{25%{transform:translateX(-50%) rotate(-5deg)}75%{transform:translateX(-50%) rotate(5deg)}}
+.pity{margin-top:10px}
+.pity .bar{height:8px}
+.pity .bar i{background:var(--r3)}
+details{margin-top:10px;font-size:14px}
+summary{cursor:pointer;font-weight:800;color:var(--soft)}
+.odds{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+.odds td{padding:3px 0;border-top:1px solid var(--line)}
+.odds td:last-child{text-align:right;font-weight:800}
+.shop{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.shop:first-of-type{border-top:0}
+.shop .mini{width:44px;height:44px}
+.shop small{display:block;color:var(--soft);font-size:12px}
+.hist{display:flex;flex-wrap:wrap;gap:6px}
+.hist span{font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--line)}
+.hist .h3{background:var(--r3);color:#2a1d2b}.hist .h2{background:var(--r2);color:#2a1d2b}
+.team{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mate{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px 6px 8px;text-align:center}
+.mate.on{border:2px solid var(--pink)}
+.mate .mini{aspect-ratio:1;overflow:hidden}
+.mate.locked .mini{filter:brightness(0);opacity:.18}
+.mate b{display:block;font-size:14px}
+.mate small{display:block;font-size:12px;color:var(--soft)}
+.mate .stars{font-size:12px}
+.badge{position:absolute;top:6px;left:6px;background:var(--pink);color:#fff;font-size:11px;font-weight:800;padding:1px 7px;border-radius:99px}
+.rank{position:absolute;top:6px;right:6px;background:var(--violet);color:#fff;font-size:11px;font-weight:800;padding:1px 6px;border-radius:99px}
+/* battle ladder */
+.map{height:250px;border-radius:16px;overflow:hidden;margin-bottom:6px;background:var(--line);z-index:0}
+.pin{width:44px;height:44px;border-radius:50%;background:#fff;border:3px solid var(--violet);box-shadow:0 2px 6px rgba(0,0,0,.3);overflow:hidden;display:grid;place-items:center}
+.pin svg{width:120%;height:120%;transform:translateY(4%)}
+.pin.near{border-color:var(--pink);animation:bob 1s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-4px)}}
+.me-dot{width:18px;height:18px;border-radius:50%;background:#3f8cff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(63,140,255,.25)}
+.locrow{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0 4px;flex-wrap:wrap}
+.here{font-size:13px;font-weight:700;color:var(--soft);display:flex;align-items:center;gap:6px}
+.skill{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);text-align:left}
+.skill:first-child{border-top:0}
+.skill small{grid-column:2;color:var(--soft);font-size:13px}
+.tag{font-size:11px;font-weight:800;padding:1px 8px;border-radius:99px;color:#fff}
+.tag.act{background:var(--pink)}.tag.pas{background:var(--violet)}
+.rskill{padding:0 16px;margin-top:6px}
+.bot{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.bot:first-of-type{border-top:0}
+.bot .mini{width:52px;height:52px;transform:scaleX(-1)}
+.bot.locked .mini{filter:brightness(0);opacity:.2}
+.bot b{font-size:15px}
+.bot small{display:block;color:var(--soft);font-size:12px}
+.chance{font-weight:800}
+.chance.good{color:var(--ok)}.chance.mid{color:#e6a100}.chance.bad{color:#e2572b}
+.done{color:var(--ok);font-weight:800;font-size:12px}
+/* arena: a wide stage with the pets facing each other; turned sideways on a phone held upright */
+.overlay{position:absolute;inset:0;background:color-mix(in srgb,#14111f 70%,transparent);display:grid;place-items:center;padding:20px;z-index:5}
+.overlay[hidden]{display:none}
+.arena-wrap{position:fixed;inset:0;z-index:20;background:var(--app);display:flex;flex-direction:column}
+@media(orientation:portrait){.arena-wrap{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}}
+.arena{position:relative;flex:1;min-height:0;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2))}
+.arena.shake{animation:ashake .28s linear}
+.arena.shake-big{animation:ashake .45s linear}
+@keyframes ashake{20%{transform:translate(-6px,3px)}40%{transform:translate(5px,-4px)}60%{transform:translate(-4px,2px)}80%{transform:translate(3px,-1px)}}
+.hud{position:absolute;left:12px;right:12px;top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:start;z-index:2}
+.hp{background:color-mix(in srgb,#fff 82%,transparent);color:#2a1d2b;border-radius:14px;padding:5px 10px 7px;max-width:340px}
+.hp.foe{justify-self:end;width:100%}
+.hp b{font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;display:flex;justify-content:space-between;gap:6px}
+.hp b span{font:700 13px Nunito,sans-serif;font-variant-numeric:tabular-nums}
+.hp b span:first-child{font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hp.foe b{flex-direction:row-reverse}
+.hp .bar{height:14px;background:color-mix(in srgb,#fff 70%,transparent);border:2px solid #2a1d2b}
+.hp .bar i{background:var(--ok);transition:width .3s}
+.hp .bar i.low{background:#ff5c7a}
+.hp .meter{height:6px;margin-top:4px;border-radius:99px;background:color-mix(in srgb,#2a1d2b 15%,transparent);overflow:hidden}
+.hp .meter i{display:block;height:100%;background:#f5b400;transition:width .3s}
+.hp.foe .bar i,.hp.foe .meter i{margin-left:auto}
+.round{font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;background:#2a1d2b;color:var(--sun);padding:5px 14px;border-radius:99px;white-space:nowrap;margin-top:6px}
+.fighter{position:absolute;bottom:6%;height:62%;aspect-ratio:1;z-index:1}
+.fighter.me{left:9%}
+.fighter.foe{right:9%}
+.fighter.foe svg{transform:scaleX(-1)}
+.fighter.lunge{animation:lunge .52s ease-in-out}
+.fighter.dash{animation:dash .42s cubic-bezier(.2,.8,.3,1)}
+.fighter.hop{animation:hop .64s ease-in-out}
+.fighter.recoil{animation:recoil .32s ease-out}
+@keyframes lunge{40%,52%{transform:translateX(var(--dx))}}
+@keyframes dash{35%,55%{transform:translateX(var(--dx));filter:drop-shadow(-24px 0 0 rgba(255,255,255,.55))}}
+@keyframes hop{30%{transform:translate(calc(var(--dx) * .5),-45%)}45%,55%{transform:translateX(var(--dx))}}
+@keyframes recoil{40%{transform:translateX(var(--dx))}}
+.fx{position:absolute;width:110px;height:110px;margin:-55px 0 0 -55px;pointer-events:none;z-index:3;animation:fxpop .6s ease-out forwards}
+.fx svg{width:100%;height:100%;display:block;overflow:visible}
+.fx.big{width:170px;height:170px;margin:-85px 0 0 -85px}
+@keyframes fxpop{0%{transform:scale(.3) rotate(-20deg);opacity:0}25%{transform:scale(1.1);opacity:1}100%{transform:scale(1.25) rotate(10deg);opacity:0}}
+.fx-slash{animation-name:fxslash}
+@keyframes fxslash{0%{transform:scale(.6) rotate(-30deg);opacity:0}30%{opacity:1;transform:none}100%{transform:scale(1.1) rotate(8deg);opacity:0}}
+.fx-star{width:70px;height:70px;margin:-35px 0 0 -35px;animation-name:fxfall}
+@keyframes fxfall{0%{transform:translateY(-220px) scale(.6) rotate(-90deg);opacity:0}20%{opacity:1}80%{transform:none;opacity:1}100%{opacity:0}}
+.fx-sparkle{animation-name:fxrise}
+@keyframes fxrise{0%{transform:translateY(20px) scale(.6);opacity:0}30%{opacity:1}100%{transform:translateY(-40px) scale(1.1);opacity:0}}
+.fx-stun{width:90px;height:50px;margin:-25px 0 0 -45px;animation-name:fxspin}
+@keyframes fxspin{0%{opacity:0;transform:rotate(-20deg)}20%{opacity:1}100%{opacity:0;transform:rotate(25deg)}}
+.fx.proj{width:80px;height:80px;margin:-40px 0 0 -40px;animation-name:fxfly;animation-timing-function:ease-in}
+@keyframes fxfly{0%{transform:scale(.5);opacity:0}15%{opacity:1}100%{transform:translateX(var(--dx)) scale(1.1);opacity:1}}
+.pop{position:absolute;font:800 24px "M PLUS Rounded 1c",Nunito,sans-serif;color:#fff;-webkit-text-stroke:1.5px #2a1d2b;pointer-events:none;animation:pop .9s ease-out forwards;z-index:4;white-space:nowrap}
+.pop.crit{color:var(--sun);font-size:30px}
+.pop.miss{color:#cdeaff;font-size:20px}
+.pop.heal{color:#7ef0b0}
+@keyframes pop{0%{transform:translate(-50%,0) scale(.6);opacity:0}20%{transform:translate(-50%,-10px) scale(1.1);opacity:1}100%{transform:translate(-50%,-50px) scale(1);opacity:0}}
+.banner{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:#2a1d2b;color:var(--sun);font:800 22px "M PLUS Rounded 1c",Nunito,sans-serif;padding:6px 18px;border-radius:99px;z-index:4;white-space:nowrap;animation:ban 1s ease-out forwards}
+.banner.passive{background:var(--violet);color:#fff;top:30%}
+@keyframes ban{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}80%{opacity:1}100%{opacity:0}}
+.abar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;background:var(--card);border-top:1px solid var(--line)}
+.say{font-weight:700;font-size:14px;line-height:1.3;min-height:36px}
+.say small{display:block;color:var(--soft);font-size:12px}
+.ctl{display:flex;gap:6px}
+.cbtn{min-height:44px;padding:0 12px;border-radius:14px;background:var(--line);font-weight:800;font-size:14px;white-space:nowrap}
+.cbtn.go{background:var(--pink);color:#fff}
+.skillbox{display:flex;align-items:center;gap:8px}
+.auto{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:800;color:var(--soft);cursor:pointer}
+.skillbtn{position:relative;overflow:hidden;min-width:138px;min-height:48px;border-radius:16px;background:#2a1d2b;color:#fff;padding:2px 14px;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.15}
+.skillbtn i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--pink) 55%,transparent);transition:width .3s}
+.skillbtn b,.skillbtn small{position:relative;white-space:nowrap}
+.skillbtn b{font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif}
+.skillbtn small{font-size:11px;font-weight:700;opacity:.85}
+.skillbtn[disabled]{cursor:default}
+.skillbtn.ready{background:var(--pink);animation:glow .8s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 0 rgba(255,125,158,.75)}to{box-shadow:0 0 0 9px rgba(255,125,158,0)}}
+/* leader challenge, areas you lead, daily training */
+.challenge{border:2px solid var(--violet)}
+.rec{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px;font-weight:700;color:var(--soft);margin:8px 0}
+.rec b{font:800 22px "M PLUS Rounded 1c",Nunito,sans-serif;color:var(--violet)}
+.spark{display:flex;align-items:flex-end;gap:3px;height:36px}
+.spark i{flex:1;background:var(--violet);border-radius:3px 3px 0 0;opacity:.8}
+.giveup{margin-top:8px}
+.yours{display:flex;align-items:center;gap:4px;font-weight:800;font-size:13px;color:#e6a100;white-space:nowrap}
+.yours svg{width:18px;height:18px;fill:#ffc531}
+.yours.wait{color:var(--violet)}
+.bot.mine .mini{transform:none}
+.pin.mine{border-color:#ffc531}
+.pin-crown{position:absolute;left:50%;top:-15px;transform:translateX(-50%);width:24px;height:24px}
+.pin-crown svg{width:100%;height:100%;fill:#ffc531;stroke:#2a1d2b;stroke-width:1.5}
+.daily{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.daily small{display:block;color:var(--soft);font-size:13px}
+.dots{display:flex;gap:5px}
+.dots i{width:14px;height:14px;border-radius:50%;border:2px solid #f5b400}
+.dots i.on{background:#f5b400}
+.gainx{color:var(--soft);font-weight:800}.gainx.x2{color:#e6a100}
+/* reveal */
+.reveal{width:min(340px,100%);background:var(--card);border-radius:26px;overflow:hidden;text-align:center;padding-bottom:16px;max-height:100%;overflow-y:auto}
+.reveal .head{padding:10px;font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;color:#2a1d2b}
+.reveal .girlbox{height:220px;position:relative;background:linear-gradient(var(--sky1),var(--sky2))}
+.reveal .girl{height:96%}
+.reveal h3{font:800 30px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;margin:12px 0 2px;letter-spacing:-.02em}
+.reveal p{margin:4px 16px;font-size:15px;color:var(--soft)}
+.reveal .row2{padding:0 16px}
+.grid10{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:12px}
+.grid10 div{position:relative;border-radius:12px;padding:2px;background:var(--line)}
+.grid10 .t2{background:color-mix(in srgb,var(--r2) 45%,var(--card))}
+.grid10 .t3{background:color-mix(in srgb,var(--r3) 60%,var(--card))}
+.grid10 .mini{aspect-ratio:1}
+.grid10 em{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);font:800 9px Nunito,sans-serif;font-style:normal;background:var(--pink);color:#fff;padding:0 5px;border-radius:99px;white-space:nowrap}
+.grid10 em.up{background:var(--violet)}.grid10 em.sh{background:#6d6070}
+.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding:4px 6px 10px}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:52px;justify-content:center;font-size:12px;font-weight:800;color:var(--soft);border-radius:14px}
+.tabs svg{width:24px;height:24px;fill:currentColor}
+.tabs button[aria-selected=true]{color:var(--pink)}
+.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;padding:8px 16px;border-radius:99px;opacity:0;transition:.25s;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:9}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){.capsule.shake,.arena.shake,.arena.shake-big,.fighter,.skillbtn.ready{animation:none!important}.fx{animation-duration:.01s!important}.glow,.capsule #lid,.bar i,.hp .bar i{transition:none}.pop,.banner{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="who"><b id="pname">Mochi</b><span class="stars" id="pstars">★</span><span class="pill" id="plv">Lv 6</span></div>
+    <div class="wallet">
+      <button class="coin lang" id="lang" title="Language" aria-label="Language">中</button>
+      <div class="coin en" title="Energy from your workouts"><svg viewBox="0 0 24 24"><path d="M13.5 1.5 4 13.5h7L9.5 22.5 20 9.5h-7z"/></svg><span id="en">0</span></div>
+      <div class="coin sh" title="Shards from duplicate pets"><svg viewBox="0 0 24 24"><path d="M12 2 4 9l8 13 8-13z"/></svg><span id="sh">0</span></div>
+    </div>
+  </header>
+  <main id="main">
+    <!-- HOME -->
+    <section id="v-home">
+      <div class="scene" id="scene-home"><span class="hint">Tap me</span><div class="girl" id="g-home" role="img" aria-label="Your partner"></div></div>
+      <div class="card">
+        <h2>From your watch <small>energy comes from heart-rate zones</small></h2>
+        <ul class="feed" id="feed"></ul>
+        <button class="btn" id="scan-btn"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zm2 2v3h3V5zm9-2h7v7h-7zm2 2v3h3V5zM3 14h7v7H3zm2 2v3h3v-3zm9-2h2v2h-2zm2 2h2v2h-2zm2-2h3v2h-3zm-4 4h2v3h-2zm4 0h3v3h-3z"/></svg>Scan watch QR</button>
+        <button class="btn ghost small wide" id="sync">Add a sample workout (test)</button>
+        <p class="note">After a workout, tap “To phone” on the watch, then scan its code here.</p>
+      </div>
+      <div class="card"><h2>Stats <small id="power"></small></h2><div id="stats-home"></div></div>
+    </section>
+
+    <!-- TRAIN -->
+    <section id="v-train" hidden>
+      <div class="scene short"><div class="girl" id="g-train" role="img" aria-label="Your partner training"></div></div>
+      <div class="card"><h2>Training drills</h2><div class="daily" id="daily"></div><div id="drills"></div></div>
+      <div class="card"><h2>Stats</h2><div id="stats-train"></div>
+        <p class="note">Stamina gives HP in battle, Power gives damage, Speed lets your pet act more often, dodge and land critical hits.</p></div>
+    </section>
+
+    <!-- SUMMON -->
+    <section id="v-summon" hidden>
+      <div class="scene">
+        <div class="glow" id="glow"></div>
+        <svg class="capsule" id="capsule" viewBox="0 0 200 190" aria-hidden="true">
+          <ellipse cx="100" cy="178" rx="70" ry="9" fill="#000" opacity=".15"/>
+          <rect x="38" y="92" width="124" height="82" rx="16" fill="#36c7b2" stroke="#2a1d2b" stroke-width="4"/>
+          <rect x="40" y="140" width="120" height="32" rx="14" fill="#23a893"/>
+          <rect x="90" y="92" width="20" height="82" fill="#ff7d9e" stroke="#2a1d2b" stroke-width="3"/>
+          <path d="M100 116l5 10 11 1.5-8 7.5 2 11-10-5.3-10 5.3 2-11-8-7.5 11-1.5z" fill="#ffd447" stroke="#2a1d2b" stroke-width="2.5" stroke-linejoin="round"/>
+          <g id="lid" style="transform-box:fill-box;transform-origin:center">
+            <rect x="30" y="68" width="140" height="30" rx="11" fill="#5ad6c2" stroke="#2a1d2b" stroke-width="4"/>
+            <rect x="90" y="68" width="20" height="30" fill="#ff7d9e" stroke="#2a1d2b" stroke-width="3"/>
+            <ellipse cx="82" cy="58" rx="17" ry="11" fill="#ff7d9e" stroke="#2a1d2b" stroke-width="3.5" transform="rotate(-20 82 58)"/>
+            <ellipse cx="118" cy="58" rx="17" ry="11" fill="#ff7d9e" stroke="#2a1d2b" stroke-width="3.5" transform="rotate(20 118 58)"/>
+            <circle cx="100" cy="64" r="8" fill="#ff5c8a" stroke="#2a1d2b" stroke-width="3.5"/>
+            <path d="M40 74h40" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+          </g>
+          <path d="M22 60l3 8 8 3-8 3-3 8-3-8-8-3 8-3z M176 40l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z M170 120l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd447"/>
+        </svg>
+      </div>
+      <div class="card">
+        <h2>Spirit capsule <small id="collected"></small></h2>
+        <div class="row2">
+          <button class="btn" id="pull1"></button>
+          <button class="btn violet" id="pull10"></button>
+        </div>
+        <div class="pity"><p class="note" id="pity-text"></p><div class="bar"><i id="pity-bar"></i></div></div>
+        <details><summary>Base odds</summary><table class="odds" id="odds"></table>
+          <p class="note">A 10× summon always has a ★★ or better: if the first nine are all ★, the tenth is a ★★ (95%) or ★★★ (5%). The ★★★ guarantee comes first. A pet you already have ranks up (+1 to every stat, up to rank 5) and gives shards.</p></details>
+      </div>
+      <div class="card"><h2>Shard shop <small>pick the pet you want</small></h2><div id="shop"></div></div>
+      <div class="card"><h2>Recent summons</h2><div class="hist" id="hist"></div></div>
+    </section>
+
+    <!-- BATTLE -->
+    <section id="v-battle" hidden>
+      <div class="card challenge" id="challenge" style="margin-top:0" hidden></div>
+      <div class="card">
+        <h2>Area leaders near you <small id="ld-rec"></small></h2>
+        <div class="map" id="map"></div>
+        <p class="note" id="loc-note"></p>
+        <div class="locrow"><button class="btn small ghost" id="loc-btn">Use my location</button>
+          <label class="here"><input type="checkbox" id="here"> Test: pretend I'm there</label></div>
+        <div id="leaders"></div>
+      </div>
+      <div class="card"><h2>Bot ladder <small id="ladder-rec"></small></h2><div id="ladder"></div>
+        <p class="note">Practice here. Pets fight on their own with their trained stats; you fire the special skill when its meter is full (or switch on Auto). Beat a bot to unlock the next one; the first win gives energy.</p></div>
+    </section>
+
+    <!-- TEAM -->
+    <section id="v-team" hidden>
+      <div class="card" style="margin-top:0"><h2>Your team</h2><p class="note" style="margin:0 0 10px">Tap a pet to make it your partner. Your partner trains and battles here. The watch shows Mochi for now.</p><div class="team" id="team"></div></div>
+      <div class="card"><h2 id="skills-title">Skills</h2><div id="skills"></div></div>
+    </section>
+  </main>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-v="home" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>Home</button>
+    <button role="tab" data-v="train" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 9h2V7h2v10H5v-2H3zm16 0h2v6h-2v2h-2V7h2zM8 11h8v2H8zM6 5h2v14H6zm10 0h2v14h-2z"/></svg>Train</button>
+    <button role="tab" data-v="summon" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.3 6.8.6-5.2 4.5 1.6 6.6L12 16.6 6.2 20l1.6-6.6L2.6 8.9l6.8-.6z"/></svg>Summon</button>
+    <button role="tab" data-v="battle" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M6.9 3 3 3l.1 3.9 8.3 8.3-2 2 1.4 1.4 2-2 3 3-1.4 1.4 1.4 1.4 4.2-4.2-1.4-1.4-1.4 1.4-3-3 2-2-1.4-1.4-2 2zM21 3h-3.9l-5.6 5.6 3.9 3.9L21 6.9z"/></svg>Battle</button>
+    <button role="tab" data-v="team" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 13c-4 0-6 2-6 4v3h12v-3c0-2-2-4-6-4zm8 0c-.8 0-1.5.1-2.1.3 1.3.9 2.1 2.2 2.1 3.7v3h6v-3c0-2-2-4-6-4z"/></svg>Team</button>
+  </nav>
+
+  <!-- battle arena -->
+  <div class="arena-wrap" id="arena" hidden>
+    <div class="arena" id="arena-scene">
+      <div class="hud">
+        <div class="hp"><b><span id="a-name0">Mochi</span><span id="a-hp0"></span></b><div class="bar"><i id="a-bar0"></i></div><div class="meter"><i id="a-m0"></i></div></div>
+        <div class="round" id="a-round">VS</div>
+        <div class="hp foe"><b><span id="a-name1">Bot</span><span id="a-hp1"></span></b><div class="bar"><i id="a-bar1"></i></div><div class="meter"><i id="a-m1"></i></div></div>
+      </div>
+      <div class="fighter me" id="f0"></div>
+      <div class="fighter foe" id="f1"></div>
+    </div>
+    <div class="abar">
+      <div class="ctl" id="a-run"><button class="cbtn" id="a-quit">Leave</button><button class="cbtn" id="a-speed">1×</button><button class="cbtn" id="a-skip">Skip</button></div>
+      <div class="ctl" id="a-end" hidden><button class="cbtn" id="a-back">Back</button><button class="cbtn go" id="a-again">Rematch</button></div>
+      <div class="say" id="say" aria-live="polite"></div>
+      <div class="skillbox" id="a-skillbox"><label class="auto"><input type="checkbox" id="a-auto">Auto</label><button class="skillbtn" id="a-skill" disabled><i id="a-skm"></i><b id="a-skn">Skill</b><small id="a-skh"></small></button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <!-- QR scanner for workouts from the watch -->
+  <div class="overlay" id="scan" hidden>
+    <div class="reveal scanbox" role="dialog" aria-label="Scan the watch">
+      <div class="head">Scan the watch</div>
+      <div class="cam" id="scan-cam" hidden><video id="scan-video" playsinline muted></video><i class="aim"></i></div>
+      <p id="scan-msg" aria-live="polite"></p>
+      <div class="row2"><button class="btn ghost" id="scan-cancel">Cancel</button><label class="btn" for="scan-photo">Use a photo</label></div>
+      <input type="file" accept="image/*" id="scan-photo" hidden>
+    </div>
+  </div>
+
+  <!-- summon reveal -->
+  <div class="overlay" id="reveal" hidden>
+    <div class="reveal">
+      <div class="head" id="r-head">New pet!</div>
+      <div id="r-one">
+        <div class="girlbox"><div class="girl" id="g-rev"></div></div>
+        <h3 id="r-name">Kumo</h3>
+        <div class="stars" id="r-stars">★</div>
+        <p id="r-tag"></p>
+        <p id="r-line"></p>
+        <div class="rskill" id="r-skill"></div>
+      </div>
+      <div id="r-ten" hidden><div class="grid10" id="r-grid"></div><p id="r-sum"></p></div>
+      <div class="row2"><button class="btn ghost" id="r-ok">Nice!</button><button class="btn" id="r-set">Make partner</button></div>
+    </div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="pet.js"></script>
+<script src="gacha.js"></script>
+<script src="battle.js"></script>
+<script src="battle-lines.js"></script>
+<script src="leaders.js"></script>
+<script src="game.js"></script>
+<script src="sync.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

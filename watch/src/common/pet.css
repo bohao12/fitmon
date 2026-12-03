@@ -1,0 +1,46 @@
+/* Shared look for the watch screens: soft cream background, pet in the middle. */
+.page {
+  width: 480px;
+  height: 480px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #fff4ee;
+}
+.row {
+  flex-direction: row;
+  align-items: center;
+}
+.icon {
+  width: 34px;
+  height: 34px;
+}
+.big {
+  color: #5b3b45;
+  font-size: 36px;
+  font-weight: bold;
+  margin-left: 6px;
+  margin-right: 6px;
+}
+.small {
+  color: #9a7f88;
+  font-size: 22px;
+}
+.pet {
+  width: 220px;
+  height: 220px;
+}
+.btn {
+  width: 210px;
+  height: 62px;
+  border-radius: 31px;
+  background-color: #ff7d9e;
+  justify-content: center;
+  align-items: center;
+  margin-top: 6px;
+}
+.btn-text {
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: bold;
+}

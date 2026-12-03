@@ -1,0 +1,908 @@
+/*
+ * PulsePal phone screens. Rules live in game.js / gacha.js / battle.js; this file only shows them.
+ * Every action commits and saves its result first, then plays the animation for it.
+ */
+(function () {
+  'use strict';
+  const P = window.PulsePet, G = window.PulseGame, GA = window.PulseGacha, B = window.PulseBattle, L = window.PulseBattleLines, LD = window.PulseLeaders;
+  const R = P.ROSTER;
+  const I18N = window.PulseI18n, t = I18N ? I18N.t : (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => v && v[k] != null ? v[k] : m);
+  const $ = id => document.getElementById(id);
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const KEY = 'pulsepal-pet';
+  const STATS = [['sta', t('Stamina'), '#36c7b2'], ['pow', t('Power'), '#ff7d9e'], ['spd', t('Speed'), '#7cc4ff']];
+  const DRILLS = [
+    { k: 'sta', name: t('Endurance laps'), desc: t('Long, steady effort.'), stat: t('Stamina') },
+    { k: 'pow', name: t('Power intervals'), desc: t('Short, hard bursts.'), stat: t('Power') },
+    { k: 'spd', name: t('Sprint starts'), desc: t('Fast feet off the line.'), stat: t('Speed') }
+  ];
+  const BOLT = '<svg viewBox="0 0 24 24"><path d="M13.5 1.5 4 13.5h7L9.5 22.5 20 9.5h-7z"/></svg>';
+  const GEM = '<svg viewBox="0 0 24 24"><path d="M12 2 4 9l8 13 8-13z"/></svg>';
+  const PULSE = '<svg viewBox="0 0 24 24"><path d="M2 13h4l2-5 4 10 3-8 2 3h5v2h-6l-1-1.5-3 8-4-10-1 2.5H2z"/></svg>';
+  const CROWN = '<svg viewBox="0 0 24 24"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>';
+
+  let S = G.newSave();
+  // Returns false when the browser refuses to store (private mode, storage full); the screen warns once.
+  let warned = false;
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+    catch (e) { if (!warned) { warned = true; setTimeout(() => toast(t('Progress can\'t be saved in this browser')), 2500); } return false; }
+  };
+  const loadLocal = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+  window.claude?.hot?.snapshot?.(() => S);
+
+  const stars = n => '★'.repeat(n);
+  const rand = n => Math.floor(Math.random() * n);
+  const pct = x => Math.round(x * 100) + '%';
+
+  // ---- pet animation clips: one per element, drawn live from pet.js ----------------------------
+  const clips = {};
+  const STILL = { idle: 0, run: 2, cheer: 3, attack: 4, hit: 1, faint: 7 };
+  function play(key, name, fps, opts) {
+    opts = opts || {};
+    const el = $(key);
+    if (!el) return;
+    const c = { el, key, look: G.look(opts.who || S.partner), frames: P.makeAnim(name), fps, i: 0, acc: 0, onEnd: opts.onEnd || null, hold: !!opts.hold, stopped: false };
+    if (RM) c.i = STILL[name] || 0;
+    clips[key] = c;
+    draw(c);
+    if (RM && c.onEnd) setTimeout(() => { if (clips[key] === c && c.onEnd) { const f = c.onEnd; c.onEnd = null; f(); } }, 400);
+  }
+  function draw(c) { c.el.innerHTML = P.drawPet(c.frames[c.i], c.look, c.key); }
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(100, now - last); last = now;
+    if (!RM) for (const k in clips) {
+      const c = clips[k];
+      if (c.stopped || !c.el.isConnected || !c.el.offsetParent) continue;
+      c.acc += dt;
+      const step = 1000 / c.fps;
+      if (c.acc < step) continue;
+      c.acc %= step;
+      if (++c.i >= c.frames.length) {
+        if (c.hold) { c.i = c.frames.length - 1; c.stopped = true; continue; }
+        if (c.onEnd) { const f = c.onEnd; c.onEnd = null; c.i = c.frames.length - 1; f(); continue; }
+        c.i = 0;
+      }
+      draw(c);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  const idle = (key, who) => play(key, 'idle', 8, { who });
+  const cheerThenIdle = (key, who) => play(key, 'cheer', 12, { who, onEnd: () => idle(key, who) });
+  const still = (el, id) => { el.innerHTML = P.drawPet(P.makeAnim('idle')[0], G.look(id), 's' + el.id + id); };
+
+  // Feed time: from the workout's start time when known, else the saved English text ("Today, 7:10").
+  function when(w) {
+    if (w.at) {
+      const d = new Date(w.at), now = new Date(), time = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+      const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+      if (days === 0) return t('Today, {time}', { time });
+      if (days === 1) return t('Yesterday, {time}', { time });
+      return t('{m}/{d}, {time}', { m: d.getMonth() + 1, d: d.getDate(), time });
+    }
+    const m = /^(Today|Yesterday), (.+)$/.exec(w.t || '');
+    return m ? t(m[1] + ', {time}', { time: m[2] }) : t(w.t || 'Just now');
+  }
+  if (I18N) {
+    I18N.apply();
+    const lb = $('lang');
+    if (lb) { lb.textContent = I18N.lang === 'zh' ? 'EN' : '中'; lb.addEventListener('click', () => I18N.setLang(I18N.lang === 'zh' ? 'en' : 'zh')); }
+  }
+
+  let toastT;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
+
+  // ---- rendering ------------------------------------------------------------------------------
+  function statRows(s) {
+    return STATS.map(([k, name, col]) => `<div class="stat"><span>${name}</span><div class="bar"><i style="width:${Math.min(100, s[k] / 30 * 100)}%;background:${col}"></i></div><span>${s[k]}</span></div>`).join('');
+  }
+  function header() {
+    const p = G.look(S.partner), s = S.owned[S.partner];
+    $('pname').textContent = p.name; $('pstars').textContent = stars(p.rarity);
+    $('plv').textContent = 'Lv ' + G.level(s) + (s.rank > 1 ? ' · R' + s.rank : '');
+    $('en').textContent = S.energy; $('sh').textContent = S.gacha.shards;
+  }
+  function renderHome() {
+    const s = S.owned[S.partner];
+    $('stats-home').innerHTML = $('stats-train').innerHTML = statRows(s);
+    $('power').textContent = t('battle power {n}', { n: B.power(s) });
+    $('feed').innerHTML = !S.feed.length ? `<li class="empty">${t('No workouts yet. Do one with your watch, then scan it here. You start with 240 energy to try a summon.')}</li>` : S.feed.slice(0, 4).map(w => `<li><span class="ico${w.leader ? ' boss' : ''}">${w.leader ? CROWN : PULSE}</span><span><b>${t('{kind}, {min} min', { kind: t(w.kind), min: w.min })}${w.demo ? ' <em class="demo">' + t('demo') + '</em>' : ''}</b><small>${t('{t} · avg {hr} bpm', { t: when(w), hr: w.hr })}</small></span><span class="gain">+${w.e} ${BOLT.replace('<svg', '<svg width="16" height="16" fill="#f5b400"')}</span></li>`).join('');
+  }
+  function renderTrain() {
+    const s = S.owned[S.partner], left = G.dailyLeft(S), gain = left > 0 ? 2 : 1, n = G.DAILY_BONUS;
+    $('daily').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < n - left ? 'on' : ''}"></i>`).join('')}</span>` +
+      `<span><b>${left > 0 ? t(left === 1 ? 'Daily bonus: {n} double drill left' : 'Daily bonus: {n} double drills left', { n: left }) : t('Daily bonus done. See you tomorrow!')}</b>` +
+      `<small>${t('The first {n} drills each day give +2.', { n })} ${S.daily.streak > 0 ? t(S.daily.streak === 1 ? 'Streak: {n} day' : 'Streak: {n} days', { n: S.daily.streak }) : t('Train today to start a streak.')}</small></span>`;
+    $('drills').innerHTML = DRILLS.map(d => { const c = G.trainCost(s[d.k]); return `<div class="drill"><b>${d.name}</b><small>${d.desc} <b class="gainx${gain > 1 ? ' x2' : ''}">+${gain} ${d.stat}</b></small><button class="btn" data-k="${d.k}" ${S.energy < c ? 'disabled' : ''}>${BOLT} ${c}</button></div>`; }).join('');
+  }
+  function renderSummon() {
+    $('pull1').innerHTML = `${t('1 pull')} ${BOLT} ${GA.COST[1]}`;
+    $('pull10').innerHTML = `${t('10 pulls')} ${BOLT} ${GA.COST[10]}`;
+    $('pull1').disabled = S.energy < GA.COST[1];
+    $('pull10').disabled = S.energy < GA.COST[10];
+    $('collected').textContent = t('{n} of {total} pets', { n: Object.keys(S.owned).length, total: R.length });
+    const left = GA.PITY - S.gacha.pity;
+    $('pity-text').textContent = left <= 1 ? t('Your next summon is a ★★★!') : t('★★★ guaranteed within {n} summons', { n: left });
+    $('pity-bar').style.width = (S.gacha.pity / GA.PITY * 100) + '%';
+    $('odds').innerHTML = GA.odds(R).map(o => `<tr><td>${t('{stars} any', { stars: stars(o.rarity) })}</td><td>${pct(o.p)}</td></tr>` +
+      o.pets.map(id => `<tr><td>&nbsp;&nbsp;${G.look(id).name}</td><td>${(o.each * 100).toFixed(1)}%</td></tr>`).join('')).join('');
+    $('shop').innerHTML = R.map(p => {
+      const own = S.owned[p.id], price = GA.SHOP_PRICE[p.rarity], maxed = own && own.rank >= GA.MAX_RANK;
+      const what = maxed ? t('Max rank') : own ? t('Rank {a} → {b}', { a: own.rank, b: own.rank + 1 }) : t('Not in your team yet');
+      return `<div class="shop"><div class="mini" id="shop-${p.id}"></div><span><b>${p.name}</b> <span class="stars">${stars(p.rarity)}</span><small>${what}</small></span>` +
+        `<button class="btn small violet" data-buy="${p.id}" ${maxed || S.gacha.shards < price ? 'disabled' : ''}>${GEM} ${price}</button></div>`;
+    }).join('');
+    R.forEach(p => still($('shop-' + p.id), p.id));
+    $('hist').innerHTML = S.gacha.history.length ? S.gacha.history.slice(0, 20).map(h => `<span class="h${h.rarity}">${G.look(h.id).name}${h.isNew ? t(' · new') : ''}</span>`).join('') : `<span>${t('No summons yet')}</span>`;
+  }
+  function renderBattle() {
+    $('ladder-rec').textContent = t('{w} W · {l} L', { w: S.battle.wins, l: S.battle.losses });
+    $('ladder').innerHTML = B.BOTS.map((b, i) => {
+      const tr = L.bots[b.id], open = G.botUnlocked(S, i), beaten = i < S.battle.cleared;
+      let right;
+      if (!open) right = `<small>${t('Locked')}</small>`;
+      else right = `<button class="btn small" data-fight="${i}">${beaten ? t('Fight') : t('Battle!')}</button>`;
+      let sub = t('{title} · power {p}', { title: tr.title, p: B.power(b.stats) });
+      if (open) {
+        const c = G.winChance(S, i, 150);
+        sub += ` · <span class="chance ${c >= 0.6 ? 'good' : c >= 0.3 ? 'mid' : 'bad'}">${t('win ~{p}', { p: pct(c) })}</span>`;
+      }
+      if (beaten) sub += ` · <span class="done">${t('beaten')}</span>`;
+      else if (open) sub += ' · ' + t('first win +{n} energy', { n: B.FIRST_WIN_ENERGY[i] });
+      return `<div class="bot${open ? '' : ' locked'}"><div class="mini" id="bot-${b.id}"></div><span><b>${open ? tr.name : '???'}</b><small>${sub}</small></span>${right}</div>`;
+    }).join('');
+    B.BOTS.forEach(b => still($('bot-' + b.id), b.pet));
+    if (typeof leaderRows === 'function') leaderRows();
+  }
+  function skillBox(id) {
+    const sk = B.skillsOf(id), p = G.look(id);
+    return `<div class="skill"><span class="tag act">${t('Active')}</span><b>${sk.active.name}</b><small>${sk.active.desc}</small></div>` +
+      `<div class="skill"><span class="tag pas">${t('Passive')}</span><b>${sk.passive.name}</b><small>${sk.passive.desc}</small></div>` +
+      `<p class="note">${t('{pet} is {stars}. Rarer pets have stronger skills.', { pet: p.name, stars: '★'.repeat(p.rarity) })}</p>`;
+  }
+  function renderTeam() {
+    $('team').innerHTML = R.map(g => {
+      const own = S.owned[g.id];
+      return `<button class="mate${own ? '' : ' locked'}${g.id === S.partner ? ' on' : ''}" data-id="${g.id}" ${own ? '' : 'disabled'}>` +
+        (g.id === S.partner ? `<span class="badge">${t('Partner')}</span>` : '') + (own && own.rank > 1 ? `<span class="rank">R${own.rank}</span>` : '') +
+        `<div class="mini" id="t-${g.id}"></div><b>${own ? g.name : '???'}</b><span class="stars">${stars(g.rarity)}</span>` +
+        `<small>${own ? `Lv ${G.level(own)} · ${own.sta}/${own.pow}/${own.spd}` : t('Summon to unlock')}</small></button>`;
+    }).join('');
+    R.forEach(g => still($('t-' + g.id), g.id));
+    $('skills-title').textContent = t('{pet}\'s skills', { pet: G.look(S.partner).name });
+    $('skills').innerHTML = skillBox(S.partner);
+  }
+  function render() {
+    header(); renderHome(); renderTrain(); renderSummon(); renderBattle(); renderTeam();
+  }
+
+  // ---- tabs -----------------------------------------------------------------------------------
+  const VIEWS = ['home', 'train', 'summon', 'battle', 'team'];
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.v)));
+  function go(v) {
+    VIEWS.forEach(x => { $('v-' + x).hidden = x !== v; });
+    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
+    $('main').scrollTop = 0;
+  }
+
+  // ---- home -----------------------------------------------------------------------------------
+  $('g-home').addEventListener('click', () => cheerThenIdle('g-home'));
+  $('sync').addEventListener('click', () => syncWorkout());
+  $('scan-btn').addEventListener('click', () => openScan());
+
+  // ---- train ----------------------------------------------------------------------------------
+  $('drills').addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    const r = G.train(S, b.dataset.k);
+    if (!r.ok) { toast(t('Not enough energy. Time to move!')); return; }
+    save(); render();
+    toast(t(r.gain > 1 ? '+{n} {stat} for {pet} (daily bonus)' : '+{n} {stat} for {pet}', { n: r.gain, stat: STATS.find(x => x[0] === r.stat)[1], pet: G.look(r.pet).name }));
+    play('g-train', 'run', 15, { onEnd: () => cheerThenIdle('g-train') });
+  });
+
+  // ---- summon ---------------------------------------------------------------------------------
+  let busy = false, lastPull = null;
+  $('pull1').addEventListener('click', () => pull(1));
+  $('pull10').addEventListener('click', () => pull(10));
+  function pull(n) {
+    if (busy) return;
+    const r = G.summon(S, n);
+    if (!r.ok) { toast(t('Not enough energy. Time to move!')); return; }
+    busy = true;
+    save();
+    lastPull = r.results;
+    try { render(); } catch (err) { console.error(err); }
+    const cap = $('capsule');
+    cap.classList.add('shake');
+    setTimeout(() => { cap.classList.add('open'); $('glow').classList.add('on'); }, RM ? 0 : 850);
+    setTimeout(() => { try { go('summon'); showReveal(r.results); } catch (err) { console.error(err); closeReveal(); } }, RM ? 300 : 1300);
+  }
+  function showReveal(res) {
+    const best = Math.max(...res.map(x => x.rarity));
+    $('r-head').style.background = ['', 'var(--r1)', 'var(--r2)', 'var(--r3)'][best];
+    if (res.length === 1) {
+      const x = res[0], g = G.look(x.id);
+      $('r-one').hidden = false; $('r-ten').hidden = true;
+      $('r-head').textContent = x.isNew ? t('New pet!') : t('Welcome back!');
+      $('r-name').textContent = g.name; $('r-stars').textContent = stars(x.rarity); $('r-tag').textContent = g.tag;
+      $('r-line').textContent = x.isNew ? t('Joined your team.') : x.rankUp ? t('Rank up! {pet} is now rank {rank}: +1 to every stat. +{shards} shards.', { pet: g.name, rank: S.owned[x.id].rank, shards: x.shards }) : t('{pet} is at max rank: +{shards} shards.', { pet: g.name, shards: x.shards });
+      $('r-skill').innerHTML = skillBox(x.id);
+      $('r-set').hidden = x.id === S.partner;
+      play('g-rev', 'cheer', 12, { who: x.id, onEnd: () => idle('g-rev', x.id) });
+    } else {
+      $('r-one').hidden = true; $('r-ten').hidden = false;
+      const fresh = res.filter(x => x.isNew).length, shards = res.reduce((s, x) => s + x.shards, 0);
+      $('r-head').textContent = best === 3 ? t('★★★ pulled!') : t('10× summon');
+      $('r-grid').innerHTML = res.map((x, i) => `<div class="t${x.rarity}"><div class="mini" id="r10-${i}"></div>${x.isNew ? `<em>${t('NEW')}</em>` : x.rankUp ? `<em class="up">${t('RANK UP')}</em>` : '<em class="sh">+' + x.shards + '</em>'}</div>`).join('');
+      res.forEach((x, i) => still($('r10-' + i), x.id));
+      $('r-sum').textContent = t(fresh === 1 ? '{n} new pet · +{s} shards' : '{n} new pets · +{s} shards', { n: fresh, s: shards });
+      $('r-set').hidden = true;
+    }
+    $('reveal').hidden = false;
+  }
+  function closeReveal() {
+    $('reveal').hidden = true; delete clips['g-rev'];
+    $('capsule').classList.remove('shake', 'open'); $('glow').classList.remove('on');
+    busy = false;
+  }
+  $('r-ok').addEventListener('click', closeReveal);
+  $('r-set').addEventListener('click', () => { if (lastPull && lastPull.length === 1) setPartner(lastPull[0].id); closeReveal(); });
+  $('shop').addEventListener('click', e => {
+    const b = e.target.closest('button[data-buy]');
+    if (!b) return;
+    const r = G.shopBuy(S, b.dataset.buy), name = G.look(b.dataset.buy).name;
+    if (!r.ok) { toast(r.reason === 'shards' ? t('Not enough shards yet') : t('Already at max rank')); return; }
+    save(); render();
+    toast(r.kind === 'new' ? t('{pet} joined your team!', { pet: name }) : t('{pet} ranked up: +1 to every stat', { pet: name }));
+  });
+
+  // ---- battle arena ----------------------------------------------------------------------------
+  // A wide stage: your pet on the left facing the opponent on the right. On a phone held upright the
+  // whole arena is turned sideways (CSS), so you turn the phone to watch.
+  // Bot fights are live and semi-auto: battle.js steps one action at a time and you fire the skill when
+  // the meter is full (or let Auto do it). The result is recorded when the fight ends; leaving early
+  // counts as a loss. Leader duels replay a result that was decided and saved when the workout synced.
+  let fight = null;
+  let speed = 1;
+  let auto = (() => { try { return localStorage.getItem('pulsepal-auto') === '1'; } catch (e) { return false; } })();
+  $('a-auto').checked = auto;
+  $('ladder').addEventListener('click', e => {
+    const b = e.target.closest('button[data-fight]');
+    if (b) startFight({ bot: +b.dataset.fight });
+  });
+  const center = side => { const el = $('f' + side); return { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight * 0.52 }; };
+  function setHp(side, hp, max, meter) {
+    const w = Math.max(0, hp / max * 100);
+    const bar = $('a-bar' + side);
+    bar.style.width = w + '%'; bar.classList.toggle('low', w < 30);
+    $('a-hp' + side).textContent = `${hp}/${max}`;
+    $('a-m' + side).style.width = (meter / B.METER_MAX * 100) + '%';
+  }
+  function leaderLines(c) {
+    const m = /^L(-?\d+)_(-?\d+)$/.exec(c.id), src = m && LD.leaderInCell(+m[1], +m[2]);
+    return src || { intro: t('My record stands. Show me your workout!'), win: t('My record holds. Train and try again!'), lose: t('Your workout beat mine. The area is yours!') };
+  }
+
+  // what: { bot: index } or { duel: result from a synced workout }
+  function startFight(what) {
+    let f;
+    if (what.duel) {
+      const d = what.duel, c = d.leader, lines = leaderLines(c);
+      f = {
+        key: 'duel', live: false, events: d.events, duel: d, max: [100, 100], pets: [S.partner, c.pet],
+        opp: { name: c.name, title: t('Area leader · tier {n}', { n: c.tier }), intro: lines.intro, win: lines.win, lose: lines.lose },
+        names: [G.look(S.partner).name, t("{owner}'s {pet}", { owner: c.name, pet: G.look(c.pet).name })]
+      };
+    } else {
+      const st = G.startBotFight(S, what.bot, Date.now() & 0x7fffffff);
+      if (!st.ok) { toast(t('Beat the bot before this one first')); return; }
+      const bt = L.bots[B.BOTS[what.bot].id];
+      f = {
+        key: 'bot:' + what.bot, live: true, battle: st.battle, bot: what.bot, pets: [st.me.pet, st.bot.pet],
+        max: [st.battle.f[0].maxHp, st.battle.f[1].maxHp], opp: bt, names: [st.me.name, t("{owner}'s {pet}", { owner: bt.name, pet: st.bot.name })]
+      };
+    }
+    if (fight && fight.live && !fight.done) { // never drop a running bot fight silently
+      if (fight.battle.over) endFight(fight.last); else { G.finishBotFight(S, fight.bot, false); save(); }
+    }
+    const rematch = !!fight && fight.key === f.key;
+    if (fight) clearTimeout(fight.timer);
+    Object.assign(f, { what, i: 0, timer: null, done: false });
+    fight = f;
+    clearFx();
+    $('a-name0').textContent = f.names[0]; $('a-name1').textContent = f.names[1];
+    if (f.live) {
+      setHp(0, f.max[0], f.max[0], f.battle.f[0].meter); setHp(1, f.max[1], f.max[1], f.battle.f[1].meter);
+      const sk = B.skillsOf(f.pets[1]);
+      $('say').innerHTML = `<b>${f.opp.name}:</b> “${f.opp.intro}”<small>${t('{title} · their {pet} knows {skill}', { title: f.opp.title, pet: G.look(f.pets[1]).name, skill: sk.active.name })}</small>`;
+      $('a-round').textContent = 'VS';
+    } else {
+      setHp(0, 100, 100, 0); setHp(1, 100, 100, 0);
+      const d = f.duel;
+      $('say').innerHTML = `<b>${f.opp.name}:</b> “${f.opp.intro}”<small>${t('Best 10 minutes: you {a} vs their record {b}. Each round is one minute of effort.', { a: d.mine.score, b: d.theirs.score })}</small>`;
+      $('a-round').textContent = t('Workout duel');
+    }
+    $('a-skillbox').hidden = !f.live;
+    $('a-run').hidden = false; $('a-end').hidden = true;
+    $('a-speed').textContent = speed + '×';
+    $('arena').hidden = false;
+    $('toast').classList.remove('on');
+    landscape(true);
+    setInert(true);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    $('a-skip').focus({ preventScroll: true });
+    idle('f0', f.pets[0]); idle('f1', f.pets[1]);
+    skillUi();
+    f.timer = setTimeout(() => nextEvent(f), (rematch ? 500 : 1500) / speed);
+  }
+  // On phones, ask for full screen sideways where the browser allows it; the CSS turn covers the rest.
+  function landscape(on) {
+    if (!matchMedia('(pointer:coarse)').matches) return;
+    try {
+      if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+      } else if (!on && document.fullscreenElement) {
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (e) { /* not supported: the CSS turn is enough */ }
+  }
+
+  // ---- the skill button (semi-auto) ----
+  function skillUi() {
+    const f = fight;
+    if (!f || !f.live) return;
+    const b = f.battle, sk = B.skillsOf(f.pets[0]).active, m = b.f[0].meter;
+    const ready = B.skillReady(b), queued = b.fire;
+    const btn = $('a-skill');
+    $('a-skn').textContent = sk.name;
+    $('a-skh').textContent = f.done ? '' : queued ? t('Next turn!') : ready ? (auto ? t('Auto') : t('Tap!')) : t('charging {p}%', { p: Math.round(m / B.METER_MAX * 100) });
+    $('a-skm').style.width = Math.min(100, m / B.METER_MAX * 100) + '%';
+    btn.disabled = f.done || !ready || queued;
+    btn.classList.toggle('ready', ready && !queued && !f.done);
+  }
+  $('a-skill').addEventListener('click', () => {
+    if (!fight || !fight.live || fight.done) return;
+    if (B.fireSkill(fight.battle)) skillUi();
+  });
+  $('a-auto').addEventListener('change', e => {
+    auto = e.target.checked;
+    try { localStorage.setItem('pulsepal-auto', auto ? '1' : '0'); } catch (err) { /* fine */ }
+    skillUi();
+  });
+
+  // ---- effects: each one is a short-lived element on the stage ----
+  const FX = {
+    burst: '<svg viewBox="-50 -50 100 100"><path d="M0-46 9-15 40-26 20 0 40 26 9 15 0 46-9 15-40 26-20 0-40-26-9-15z" fill="#fff6c2" stroke="#ffb020" stroke-width="5" stroke-linejoin="round"/></svg>',
+    slash: '<svg viewBox="-50 -50 100 100"><path d="M-40 30Q0-10 40-40" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M-30 42Q8 4 44-22" stroke="#ff7d9e" stroke-width="5" fill="none" stroke-linecap="round"/></svg>',
+    flame: '<svg viewBox="-50 -50 100 100"><path d="M0-44C14-24 34-14 30 10 27 32 12 42 0 42S-27 32-30 10C-33-8-14-16-8-34-2-20 6-22 0-44z" fill="#ff8a3d" stroke="#d9481e" stroke-width="4"/><path d="M0-8C8 4 16 10 13 22 10 32 4 34 0 34S-10 32-13 22C-15 12-6 6 0-8z" fill="#ffd447"/></svg>',
+    mist: '<svg viewBox="-50 -50 100 100"><g fill="#a8f0c8" stroke="#3fbf86" stroke-width="3" opacity=".9"><circle cx="-18" cy="6" r="20"/><circle cx="10" cy="-8" r="22"/><circle cx="20" cy="16" r="16"/><circle cx="-4" cy="22" r="14"/></g></svg>',
+    honey: '<svg viewBox="-50 -50 100 100"><g fill="#ffc531" stroke="#c98a00" stroke-width="3"><path d="M0-30C10-14 18-4 18 8A18 18 0 0 1-18 8C-18-4-10-14 0-30z"/><circle cx="-30" cy="-12" r="8"/><circle cx="32" cy="-6" r="7"/><circle cx="-24" cy="28" r="6"/><circle cx="28" cy="30" r="8"/></g></svg>',
+    star: '<svg viewBox="-50 -50 100 100"><path d="M0-40 11-12 40-12 17 6 26 36 0 18-26 36-17 6-40-12-11-12z" fill="#ffd447" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>',
+    sparkle: '<svg viewBox="-50 -50 100 100"><g fill="#7ef0b0" stroke="#fff" stroke-width="2"><path d="M-22 10l4-14 4 14 14 4-14 4-4 14-4-14-14-4z"/><path d="M18-14l3-10 3 10 10 3-10 3-3 10-3-10-10-3z"/><path d="M14 26l2-7 2 7 7 2-7 2-2 7-2-7-7-2z"/></g></svg>',
+    stun: '<svg viewBox="-50 -50 100 100"><g fill="#ffd447" stroke="#2a1d2b" stroke-width="2"><path d="M-30 0l4-9 4 9 9 2-9 2-4 9-4-9-9-2z"/><path d="M0-12l4-9 4 9 9 2-9 2-4 9-4-9-9-2z"/><path d="M30 0l4-9 4 9 9 2-9 2-4 9-4-9-9-2z"/></g></svg>'
+  };
+  const later = (f, ms, fn) => setTimeout(() => { if (f === fight) fn(); }, ms);
+  function fx(type, side, opts) {
+    opts = opts || {};
+    const c = center(side), el = document.createElement('div'), ms = (opts.ms || 600) / speed;
+    el.className = 'fx fx-' + type + (opts.big ? ' big' : '');
+    el.innerHTML = FX[type];
+    el.style.left = (c.x + (opts.dx || 0)) + 'px';
+    el.style.top = (c.y + (opts.dy || 0)) + 'px';
+    el.style.animationDuration = Math.round(ms) + 'ms';
+    $('arena-scene').appendChild(el);
+    setTimeout(() => el.remove(), ms + 60);
+  }
+  // A projectile that flies from one pet to the other.
+  function shoot(type, from, ms) {
+    const a = center(from), b = center(1 - from), el = document.createElement('div');
+    el.className = 'fx fx-' + type + ' proj';
+    el.innerHTML = FX[type];
+    el.style.left = a.x + 'px'; el.style.top = a.y + 'px';
+    el.style.setProperty('--dx', (b.x - a.x) + 'px');
+    el.style.animationDuration = Math.round(ms / speed) + 'ms';
+    $('arena-scene').appendChild(el);
+    setTimeout(() => el.remove(), ms / speed + 40);
+  }
+  // How the attacker's whole body moves across the stage: lunge, hop (high arc), dash (fast), recoil (dodge).
+  function move(side, cls, ms) {
+    if (RM) return;
+    const el = $('f' + side), dx = (center(1 - side).x - center(side).x) * (cls === 'recoil' ? -0.12 : 0.62);
+    el.style.setProperty('--dx', dx + 'px');
+    el.style.animationDuration = Math.round(ms / speed) + 'ms';
+    el.classList.remove('lunge', 'hop', 'dash', 'recoil');
+    void el.offsetWidth; // restart the animation
+    el.classList.add(cls);
+  }
+  function shake(big) {
+    if (RM) return;
+    const s = $('arena-scene');
+    s.classList.remove('shake', 'shake-big'); void s.offsetWidth;
+    s.classList.add(big ? 'shake-big' : 'shake');
+  }
+  function clearFx() {
+    document.querySelectorAll('#arena-scene .fx, #arena-scene .pop, #arena-scene .banner').forEach(el => el.remove());
+    ['f0', 'f1'].forEach(k => $(k).classList.remove('lunge', 'hop', 'dash', 'recoil'));
+  }
+
+  function pop(side, text, cls) {
+    const c = center(side), el = document.createElement('div');
+    el.className = 'pop ' + (cls || '');
+    el.textContent = text;
+    el.style.left = c.x + 'px';
+    el.style.top = (c.y - (cls === 'heal' ? 10 : 60)) + 'px';
+    $('arena-scene').appendChild(el);
+    setTimeout(() => el.remove(), 1000);
+  }
+  function banner(text, cls) {
+    const el = document.createElement('div');
+    el.className = 'banner ' + (cls || ''); el.textContent = text;
+    $('arena-scene').appendChild(el);
+    setTimeout(() => el.remove(), 1100);
+  }
+
+  // How each move looks: how the attacker moves, what flies or falls, and what lands on each hit.
+  const LOOK = {
+    attack: { move: 'lunge', hit: 'slash' },
+    moonhop: { move: 'hop', hit: 'burst', big: true },
+    blitz: { move: 'dash', hit: 'slash' },
+    honeyslam: { move: 'lunge', hit: 'honey', big: true },
+    emberfeint: { shot: 'flame', hit: 'flame' },
+    mistbreath: { shot: 'mist', hit: 'mist' },
+    shootingstar: { fall: 'star', hit: 'burst' },
+    duel: { move: 'lunge', hit: 'burst' }
+  };
+  const IMPACT = 260; // ms from the start of a move to the first hit landing
+
+  function nextEvent(f) {
+    if (f !== fight || f.done) return;
+    let e;
+    if (f.live) {
+      if (f.battle.over) return;
+      if (auto) B.fireSkill(f.battle);
+      e = B.step(f.battle);
+    } else e = f.events[f.i++];
+    if (!e) return;
+    f.last = e;
+    const sp = speed, a = 'f' + e.actor, tKey = 'f' + e.target;
+    const actorPet = f.pets[e.actor], targetPet = f.pets[e.target];
+    const kind = G.look(actorPet).kind;
+    const who = e.actor === 0 ? t('You') : f.opp.name;
+    const showHp = () => { setHp(0, e.hp[0], f.max[0], e.meter[0]); setHp(1, e.hp[1], f.max[1], e.meter[1]); skillUi(); };
+    if (!f.live) $('a-round').textContent = t('Minute {n} / {total}', { n: e.minute, total: LD.WINDOW_MIN });
+
+    if (e.kind === 'stunned') {
+      $('say').innerHTML = t('{pet} is stunned and loses a turn!', { pet: `<b>${G.look(actorPet).name}</b>` });
+      fx('stun', e.actor, { dy: -70, ms: 700 });
+      play(a, 'hit', 10 * sp, { who: actorPet, onEnd: () => idle(a, actorPet) });
+      showHp();
+      f.timer = setTimeout(() => (e.over ? endFight(e) : nextEvent(f)), 800 / speed);
+      return;
+    }
+    const look = LOOK[e.kind === 'skill' ? e.skillId : f.live ? 'attack' : 'duel'] || LOOK.attack;
+    if (e.kind === 'skill') banner(e.skill + '!');
+    if (f.live) $('say').innerHTML = `<b>${who}:</b> “${e.kind === 'skill' ? e.skill + '!' : L.attack[kind][rand(3)]}”`;
+    else $('say').innerHTML = `<b>${e.actor === 0 ? t('Your minute {n}:', { n: e.minute }) : t('{name}’s minute {n}:', { name: f.opp.name, n: e.minute })}</b> ${t('effort {e}', { e: e.effort })}${e.effort >= 4 ? t(', huge!') : ''}<small>${t('Best 10 minutes: you {a} · {name} {b}', { a: f.duel.mine.score, name: f.opp.name, b: f.duel.theirs.score })}</small>`;
+
+    play(a, 'attack', 16 * sp, { who: actorPet, onEnd: () => idle(a, actorPet) });
+    if (look.move) move(e.actor, look.move, look.move === 'hop' ? 640 : look.move === 'dash' ? 420 : 520);
+    if (look.shot) later(f, 80 / sp, () => shoot(look.shot, e.actor, IMPACT - 60));
+    const gap = 170 / sp;
+    f.timer = setTimeout(() => {
+      if (f !== fight || f.done) return;
+      e.hits.forEach((h, k) => {
+        later(f, k * gap, () => {
+          if (look.fall) fx(look.fall, e.target, { dx: (k - 1) * 26, dy: -40, ms: 420 });
+          if (h.dodged) { pop(e.target, 'Miss!', 'miss'); move(e.target, 'recoil', 320); return; }
+          fx(look.hit, e.target, { big: look.big || h.crit, dx: (k - (e.hits.length - 1) / 2) * 18 });
+          pop(e.target, (h.crit ? t('Crit!') + ' ' : '') + h.dmg, h.crit || e.kind === 'skill' ? 'crit' : '');
+          if (h.crit || look.big || e.kind === 'skill') shake(look.big || (h.crit && e.kind === 'skill'));
+        });
+      });
+      if (!e.dodged && !e.over) play(tKey, 'hit', 14 * sp, { who: targetPet, onEnd: () => idle(tKey, targetPet) });
+      [0, 1].forEach(s => { if (e.heal[s] > 0) later(f, 220 / sp, () => { fx('sparkle', s, { dy: -20, ms: 800 }); pop(s, '+' + e.heal[s], 'heal'); }); });
+      if (e.passive) later(f, 350 / sp, () => banner(e.passive.name + '!', 'passive'));
+      showHp();
+      if (e.over) f.timer = setTimeout(() => endFight(e), (e.hits.length - 1) * gap + 150);
+      else f.timer = setTimeout(() => nextEvent(f), (700 + (e.hits.length - 1) * 170 + (e.passive ? 500 : 0)) / speed);
+    }, IMPACT / sp);
+  }
+
+  function endFight(e) {
+    if (!fight || fight.done) return;
+    const f = fight;
+    f.done = true;
+    clearTimeout(f.timer);
+    const opp = f.opp;
+    let won, note;
+    if (f.live) {
+      won = f.battle.winner === 0;
+      const r = G.finishBotFight(S, f.bot, won);
+      save();
+      if (!won) note = t('Train every day (or bring a pet with stronger skills) and come back.');
+      else note = r.firstWin ? t('First win! +{n} energy.', { n: r.reward }) + (f.bot + 1 < B.BOTS.length ? t(' Next bot unlocked.') : t(' Ladder cleared!')) : t('You won.');
+    } else {
+      won = f.duel.won;
+      note = won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: f.duel.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.');
+    }
+    if (e) { setHp(0, e.hp[0], f.max[0], e.meter[0]); setHp(1, e.hp[1], f.max[1], e.meter[1]); }
+    const w = won ? 0 : 1, l = 1 - w;
+    play('f' + l, 'faint', 12, { who: f.pets[l], hold: true });
+    later(f, 400, () => cheerThenIdle('f' + w, f.pets[w]));
+    later(f, 300, () => fx('sparkle', w, { dy: -40, ms: 900 }));
+    $('a-round').textContent = won ? t('Victory!') : t('Defeat');
+    $('say').innerHTML = `<b>${won ? t('You win!') : t('You lost.')}</b> ${opp.name}: “${won ? opp.lose : opp.win}”<small>${note}${e && e.timeout ? t(' (Decided on HP left.)') : ''}</small>`;
+    $('a-run').hidden = true; $('a-end').hidden = false;
+    $('a-again').hidden = !f.live;
+    skillUi();
+    render();
+  }
+  $('a-speed').addEventListener('click', () => {
+    speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
+    $('a-speed').textContent = speed + '×';
+  });
+  $('a-skip').addEventListener('click', () => {
+    if (!fight || fight.done) return;
+    const f = fight;
+    clearTimeout(f.timer);
+    clearFx();
+    let last;
+    if (f.live) { const ev = B.runToEnd(f.battle); last = ev.length ? ev[ev.length - 1] : f.last; }
+    else last = f.events[f.events.length - 1];
+    endFight(last);
+  });
+  function closeArena() {
+    if (fight) clearTimeout(fight.timer);
+    fight = null;
+    clearFx();
+    $('arena').hidden = true;
+    delete clips.f0; delete clips.f1;
+    landscape(false);
+    setInert(false);
+    render();
+    if (pendingDuel) setTimeout(playPendingDuel, 400);
+  }
+  // While the arena or the scanner is open the screens behind can't be focused or clicked.
+  // Worked out from both, so closing one never frees the background under the other.
+  function setInert() {
+    const on = !$('arena').hidden || !$('scan').hidden;
+    ['main', 'tabs'].forEach(id => { const el = id === 'tabs' ? document.querySelector('.tabs') : $(id); if (el) el.inert = on; });
+  }
+  $('a-quit').addEventListener('click', () => {
+    // Once the battle is decided (final move still animating), leaving keeps the real result.
+    if (fight && fight.live && !fight.done && fight.battle.over) endFight(fight.last);
+    const forfeit = fight && fight.live && !fight.done;
+    const duel = fight && !fight.live ? fight.duel : null;
+    if (forfeit) { G.finishBotFight(S, fight.bot, false); save(); }
+    closeArena();
+    if (forfeit) toast(t('You left the fight: it counts as a loss'));
+    else if (duel) toast(duel.won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: duel.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.'));
+  });
+  $('a-back').addEventListener('click', closeArena);
+  $('a-again').addEventListener('click', () => { if (fight && fight.live) startFight(fight.what); });
+
+  // ---- syncing workouts (sample data until the server exists) ----
+  // A synced workout may settle an open leader challenge; then the duel plays in the arena.
+  // A duel waits until the arena is free, so it never replaces a running bot fight.
+  let pendingDuel = null;
+  function playPendingDuel() {
+    if (!pendingDuel || (fight && !$('arena').hidden) || !$('scan').hidden) return;
+    const d = pendingDuel; pendingDuel = null;
+    startFight({ duel: d });
+  }
+  // Adds a workout (scanned from the watch, or a sample) and shows what it did.
+  // If the browser won't save, the import is undone so the same code can be scanned again later.
+  function takeWorkout(w) {
+    const before = JSON.stringify(S);
+    const res = G.addWorkout(S, w, Date.now());
+    if (res.future) { toast(t('This workout is dated in the future. Check the time on your watch.')); return res; }
+    if (res.duplicate) { toast(t('This workout was already synced')); return res; }
+    if (!save()) {
+      S = G.sanitize(JSON.parse(before));
+      toast(t('Couldn\'t save on this phone, so the workout wasn\'t added. Try again.'));
+      return Object.assign(res, { failed: true });
+    }
+    render();
+    play('g-home', 'run', 12, { onEnd: () => cheerThenIdle('g-home') });
+    if (res.demo) toast(t('Demo workout added: fake heart rate earns no energy'));
+    else if (res.duel) {
+      toast(t('Workout synced: +{e} energy. Challenge time!', { e: res.entry.e }));
+      pendingDuel = res.duel;
+      setTimeout(playPendingDuel, 700);
+    } else toast(t('Workout synced: +{e} energy', { e: res.entry.e }));
+    return res;
+  }
+  function syncWorkout(level) { return takeWorkout(G.sampleWorkout(Math.random, level, Date.now())); }
+
+  // ---- scanning the watch's QR code ----
+  // Live camera needs https (or localhost). Over plain http, "Use a photo" still works: the phone's
+  // camera app takes the picture and the code is read from it. jsQR loads only when first needed.
+  const SY = window.PulseSync;
+  const scan = { stream: null, timer: 0, session: 0, canvas: document.createElement('canvas') };
+  let jsqrLoad = null;
+  function loadJsQR() {
+    if (window.jsQR) return Promise.resolve(window.jsQR);
+    if (!jsqrLoad) jsqrLoad = new Promise((ok, fail) => {
+      const el = document.createElement('script');
+      el.src = 'vendor/jsQR.min.js';
+      el.onload = () => window.jsQR ? ok(window.jsQR) : fail(new Error('jsQR'));
+      el.onerror = () => { jsqrLoad = null; fail(new Error('jsQR')); };
+      document.head.appendChild(el);
+    });
+    return jsqrLoad;
+  }
+  // Reads a QR code from an image or video frame, scaled down so big photos stay quick.
+  function readCode(src, w, h, max) {
+    const k = Math.min(1, max / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    const c = scan.canvas; c.width = cw; c.height = ch;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(src, 0, 0, cw, ch);
+    const hit = window.jsQR(g.getImageData(0, 0, cw, ch).data, cw, ch, { inversionAttempts: 'attemptBoth' });
+    return hit ? hit.data : null;
+  }
+  function scanMsg(text) { $('scan-msg').textContent = text; }
+  // Each opening of the scanner is a session. Callbacks from an older session (a camera that answers
+  // after Cancel, a photo read after closing) are dropped, and any camera they bring is stopped.
+  const live = id => id === scan.session && !$('scan').hidden;
+  function openScan() {
+    if (!SY) return;
+    const id = ++scan.session;
+    $('scan').hidden = false; setInert();
+    $('scan-cam').hidden = true;
+    scanMsg(t('Point the camera at the QR code on your watch.'));
+    startCamera(id);
+  }
+  function startCamera(id) {
+    loadJsQR().then(() => {
+      if (!live(id) || scan.stream) return;
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        scanMsg(t('The live camera needs an https page. Tap “Use a photo” and take a picture of the watch.'));
+        return;
+      }
+      return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }).then(stream => {
+        if (!live(id) || scan.stream || document.hidden) { stream.getTracks().forEach(x => x.stop()); return; }
+        scan.stream = stream;
+        const v = $('scan-video');
+        v.srcObject = stream; v.play().catch(() => {});
+        $('scan-cam').hidden = false;
+        scanMsg(t('Point the camera at the QR code on your watch.'));
+        scan.timer = setInterval(scanFrame, 250);
+      });
+    }).catch(() => {
+      if (!live(id)) return;
+      scanMsg(window.jsQR ? t('Camera is blocked. Allow it in the browser, or tap “Use a photo”.') : t('Could not load the QR reader. Check your connection.'));
+    });
+  }
+  function stopCamera() {
+    clearInterval(scan.timer); scan.timer = 0;
+    if (scan.stream) { scan.stream.getTracks().forEach(x => x.stop()); scan.stream = null; }
+    $('scan-video').srcObject = null;
+    $('scan-cam').hidden = true;
+  }
+  function scanFrame() {
+    const v = $('scan-video');
+    if (!scan.stream || !v.videoWidth) return;
+    const text = readCode(v, v.videoWidth, v.videoHeight, 720);
+    if (text) gotCode(text, scan.session);
+  }
+  function closeScan() {
+    scan.session++;
+    stopCamera();
+    $('scan').hidden = true; setInert();
+    if (pendingDuel) setTimeout(playPendingDuel, 300);
+  }
+  // A code was read. Wrong codes keep the scanner open so you can try again.
+  function gotCode(text, id) {
+    if (!live(id)) return false;
+    const r = SY.decode(text);
+    if (!r.ok) {
+      scanMsg(r.reason === 'version' ? t('This code is from a newer watch app. Update PulsePal on your phone.')
+        : SY.looksLikeCode(text) ? t('The code didn\'t read cleanly. Hold the phone steady and try again.')
+        : t('That isn\'t a PulsePal workout code.'));
+      return false;
+    }
+    if (navigator.vibrate) navigator.vibrate(60);
+    closeScan();
+    takeWorkout(r.workout);
+    return true;
+  }
+  $('scan-cancel').addEventListener('click', closeScan);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('scan').hidden) closeScan(); });
+  $('scan-photo').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    const id = scan.session;
+    if (!f || !live(id)) return;
+    scanMsg(t('Reading the photo…'));
+    loadJsQR().then(() => new Promise((ok, fail) => {
+      const img = new Image(), url = URL.createObjectURL(f);
+      img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('image')); };
+      img.src = url;
+    })).then(img => {
+      // Try a smaller and a larger size: photos of a small screen read better at one or the other.
+      const text = readCode(img, img.naturalWidth, img.naturalHeight, 800) || readCode(img, img.naturalWidth, img.naturalHeight, 1600);
+      if (!live(id)) return;
+      if (!text) scanMsg(t('No QR code found in that photo. Fill the frame with the watch and try again.'));
+      else gotCode(text, id);
+    }).catch(() => { if (live(id)) scanMsg(t('Could not read that photo.')); });
+  });
+  // Leaving the page (or opening the phone's camera app for a photo) pauses the live camera; coming back resumes it.
+  document.addEventListener('visibilitychange', () => {
+    if ($('scan').hidden) return;
+    if (document.hidden) stopCamera();
+    else startCamera(scan.session);
+  });
+  // Opened from a link in the watch's code (when the watch has SYNC_URL set): add it, then tidy the address.
+  // The w= part is removed from the address only once the workout is saved (or was already there).
+  function linkedWorkout() {
+    if (!SY || !/[#?&]w=/.test(location.href)) return;
+    const r = SY.decode(location.href);
+    const res = r.ok ? takeWorkout(r.workout) : null;
+    if (!r.ok) toast(t('That isn\'t a PulsePal workout code.'));
+    if (res && res.failed) return;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.delete('w');
+      if (/(^#|&)w=/.test(u.hash)) u.hash = '';
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('hashchange', linkedWorkout);
+
+  // ---- area leaders on the map ---------------------------------------------------------------
+  // Your position stays in this page only; it is never saved or sent anywhere except the map tile server.
+  const SAMPLE = { lat: 1.2966, lng: 103.7764 }; // shown until you share your location
+  const map = { pos: null, sample: true, pretend: false, leaflet: null, layer: null, list: [] };
+  const fmtDist = m => m < 1000 ? m + ' m' : (m / 1000).toFixed(1) + ' km';
+  const bars = mins => `<span class="spark">${mins.map(x => `<i style="height:${Math.max(6, x / 5 * 100)}%"></i>`).join('')}</span>`;
+  function challengeCard() {
+    const el = $('challenge');
+    if (G.challengeStale(S)) { G.cancelChallenge(S); save(); toast(t('Your leader challenge ran out of time')); }
+    const c = S.challenge;
+    if (!c) { el.hidden = true; return; }
+    const open = G.challengeOpen(S);
+    const left = Math.max(0, c.since + LD.CHALLENGE_HOURS * 3600000 - Date.now());
+    const h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000);
+    const best = LD.bestWindow(c.record.effortByMin);
+    el.hidden = false;
+    el.innerHTML = `<h2>${t('Challenge: {name}', { name: c.name })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
+      (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}</p>`
+        : `<p class="note" style="margin-top:0">${t('No new workouts count now. A workout you started in time still counts when it syncs (within a day).')}</p>`) +
+      `<div class="rec"><span>${t('Their best 10 min')}</span>${bars(best.mins)}<b>${best.score}</b></div>` +
+      `<p class="note">${t('Effort per minute: zone 1 = 1 … zone 5 = 5, so 10 minutes in zone 3 scores 30.')}</p>` +
+      `<button class="btn" data-scan="1">${t('Scan watch QR')}</button>` +
+      (open ? `<div class="row2"><button class="btn ghost small" data-sync="1.6">${t('Test: easy workout')}</button><button class="btn ghost small" data-sync="4.3">${t('Test: hard workout')}</button></div>` : '') +
+      `<button class="btn small ghost giveup" data-giveup="1">${t('Give up')}</button>`;
+  }
+  $('challenge').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.scan) openScan();
+    else if (b.dataset.sync) syncWorkout(+b.dataset.sync);
+    else if (b.dataset.giveup) { G.cancelChallenge(S); save(); render(); toast(t('Challenge cancelled')); }
+  });
+  function leaderRows() {
+    challengeCard();
+    const here = map.pos || SAMPLE;
+    map.list = LD.leadersNear(here.lat, here.lng).slice(0, 8).map(ld => G.areaLeader(S, ld));
+    $('leaders').innerHTML = map.list.map(ld => {
+      const near = LD.canChallenge(ld) || map.pretend, open = S.challenge && S.challenge.id === ld.id;
+      let btn;
+      if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
+      else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
+      else btn = `<button class="btn small${near ? '' : ' ghost'}" data-leader="${ld.id}">${near ? t('Challenge') : t('Go there')}</button>`;
+      const sub = ld.mine ? t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
+      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
+    }).join('');
+    map.list.forEach(ld => still($('ldp-' + ld.id), ld.pet));
+    $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
+    $('loc-note').textContent = map.sample
+      ? t('Showing a sample area. Tap “Use my location” to see the leaders around you.')
+      : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M });
+    drawMap();
+  }
+  function pinHtml(ld, near) {
+    return `<div class="pin${near ? ' near' : ''}${ld.mine ? ' mine' : ''}">${P.drawPet(P.makeAnim('idle')[0], G.look(ld.pet), 'pin' + ld.id)}</div>${ld.mine ? '<span class="pin-crown">' + CROWN + '</span>' : ''}`;
+  }
+  function drawMap() {
+    const Lf = window.L, here = map.pos || SAMPLE;
+    if (!Lf) { $('map').hidden = true; return; }
+    if (!map.leaflet) {
+      map.leaflet = Lf.map('map', { zoomControl: false, attributionControl: true }).setView([here.lat, here.lng], 15);
+      Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map.leaflet);
+      map.layer = Lf.layerGroup().addTo(map.leaflet);
+    }
+    map.layer.clearLayers();
+    Lf.circle([here.lat, here.lng], { radius: LD.RANGE_M, color: '#ff7d9e', weight: 2, fillOpacity: 0.08 }).addTo(map.layer);
+    Lf.marker([here.lat, here.lng], { icon: Lf.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map.layer);
+    map.list.forEach(ld => {
+      const near = LD.canChallenge(ld) || map.pretend;
+      Lf.marker([ld.lat, ld.lng], { icon: Lf.divIcon({ className: 'pin-wrap', html: pinHtml(ld, near), iconSize: [44, 44], iconAnchor: [22, 22] }) })
+        .on('click', () => tapLeader(ld))
+        .addTo(map.layer);
+    });
+  }
+  function tapLeader(ld) {
+    if (ld.mine) { toast(t('You lead this area. Others must beat your record {s}', { s: ld.record.score })); return; }
+    if (S.challenge && S.challenge.id === ld.id) { toast(t('Do a workout now to settle the challenge')); return; }
+    if (!(LD.canChallenge(ld) || map.pretend)) {
+      if (map.leaflet) map.leaflet.setView([ld.lat, ld.lng], 16);
+      toast(t('{name} is {d} away. Go there to challenge!', { name: ld.name, d: fmtDist(ld.distanceM) }));
+      return;
+    }
+    const replacing = !!S.challenge;
+    const r = G.startChallenge(S, ld, { here: map.pretend });
+    if (!r.ok) { toast(t('Get within {m} m of {name} to challenge', { m: LD.RANGE_M, name: ld.name })); return; }
+    save(); render();
+    $('main').scrollTop = 0;
+    toast(replacing ? t('New challenge: {name} (the old one is dropped)', { name: ld.name }) : t('Challenge on! Beat {s} within {h} h', { s: ld.record.score, h: LD.CHALLENGE_HOURS }));
+  }
+  $('leaders').addEventListener('click', e => {
+    const b = e.target.closest('button[data-leader]');
+    const ld = b && map.list.find(x => x.id === b.dataset.leader);
+    if (ld) tapLeader(ld);
+  });
+  $('loc-btn').addEventListener('click', () => {
+    if (!navigator.geolocation) { toast(t('This browser can\'t share location')); return; }
+    $('loc-btn').disabled = true;
+    navigator.geolocation.watchPosition(p => {
+      const first = !map.pos;
+      map.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+      map.sample = false;
+      $('loc-btn').textContent = t('Following you');
+      leaderRows();
+      if (first && map.leaflet) map.leaflet.setView([map.pos.lat, map.pos.lng], 15);
+    }, () => { $('loc-btn').disabled = false; toast(t('Location is off. Showing the sample area.')); }, { enableHighAccuracy: true, maximumAge: 10000 });
+  });
+  $('here').addEventListener('change', e => { map.pretend = e.target.checked; leaderRows(); });
+  // Leaflet needs a visible box to size itself; refresh when the Battle tab opens.
+  document.querySelector('.tabs button[data-v="battle"]').addEventListener('click', () => setTimeout(() => map.leaflet && map.leaflet.invalidateSize(), 50));
+
+  // ---- team -----------------------------------------------------------------------------------
+  $('team').addEventListener('click', e => {
+    const b = e.target.closest('button[data-id]');
+    if (b && S.owned[b.dataset.id]) setPartner(b.dataset.id);
+  });
+  function setPartner(id) {
+    if (!G.setPartner(S, id)) return;
+    save(); render();
+    idle('g-home'); idle('g-train');
+    toast(t('{pet} is your partner now', { pet: G.look(id).name }));
+  }
+
+  // ---- running-track backdrop for every scene -------------------------------------------------
+  const TRACK = `<svg class="bg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <circle cx="332" cy="60" r="26" fill="#ffd447"/>
+    <g fill="#fff" opacity=".8"><ellipse cx="78" cy="62" rx="36" ry="12"/><ellipse cx="102" cy="53" rx="22" ry="12"/><ellipse cx="248" cy="100" rx="28" ry="9"/></g>
+    <path d="M0 196 Q70 150 160 182 T400 170 V300 H0Z" style="fill:var(--hill)"/>
+    <path d="M0 214 Q120 196 220 206 T400 200 V300 H0Z" style="fill:var(--grass)"/>
+    <ellipse cx="200" cy="420" rx="430" ry="200" fill="#ff8a73"/>
+    <g fill="none" stroke="#fff" stroke-width="2.5" opacity=".85"><ellipse cx="200" cy="420" rx="400" ry="180"/><ellipse cx="200" cy="420" rx="370" ry="160"/><ellipse cx="200" cy="420" rx="340" ry="140"/></g>
+  </svg>`;
+  document.querySelectorAll('.scene, .girlbox').forEach(el => el.insertAdjacentHTML('afterbegin', TRACK));
+  // The arena is wide: sky, hills, then a running track the two pets stand on, with a centre line.
+  const ARENA_BG = `<svg class="bg" viewBox="0 0 800 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <circle cx="690" cy="66" r="30" fill="#ffd447"/>
+    <g fill="#fff" opacity=".8"><ellipse cx="120" cy="70" rx="44" ry="13"/><ellipse cx="150" cy="60" rx="26" ry="13"/><ellipse cx="470" cy="96" rx="34" ry="10"/></g>
+    <path d="M0 210 Q120 160 260 196 T560 186 T800 176 V360 H0Z" style="fill:var(--hill)"/>
+    <path d="M0 236 Q200 220 400 228 T800 222 V360 H0Z" style="fill:var(--grass)"/>
+    <path d="M0 262 H800 V360 H0Z" fill="#ff8a73"/>
+    <g stroke="#fff" stroke-width="3" opacity=".85"><path d="M0 268 H800"/><path d="M0 300 H800" stroke-dasharray="26 18"/><path d="M0 334 H800" stroke-dasharray="26 18"/><path d="M400 262 V360"/></g>
+  </svg>`;
+  document.querySelectorAll('.arena').forEach(el => el.insertAdjacentHTML('afterbegin', ARENA_BG));
+
+  function boot(d) {
+    const raw = d && d.owned ? d : loadLocal();
+    S = G.sanitize(raw);
+    render();
+    idle('g-home'); idle('g-train');
+    linkedWorkout();
+  }
+  window.PulseApp = { get state() { return S; }, render, go };
+  window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+})();

@@ -1,0 +1,239 @@
+<template>
+  <div class="page">
+    <text class="clock">{{time}}</text>
+    <text class="zone" style="color: {{zoneColor}};">{{zoneName}}</text>
+    <image class="pet" src="{{frame}}" />
+    <div class="row">
+      <image class="icon" src="/common/heart.png" @click="toggleDemo" />
+      <text class="big" @click="toggleDemo">{{hrText}}</text>
+      <text class="small">bpm</text>
+      <image class="icon gap" src="/common/bolt.png" />
+      <text class="big">+{{energy}}</text>
+    </div>
+    <div class="btn" @click="finish">
+      <text class="btn-text">{{finishText}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import health from '@service.health'
+import brightness from '@system.brightness'
+import vibrator from '@system.vibrator'
+import {
+  ZONES, FRAME_COUNT, HR_FRESH_MS, readHr, clock, whole,
+  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout
+} from '../common/game.js'
+import { tr } from '../common/text.js'
+
+const HEART_RATE = 0 // data type used by the sample's health page
+
+// One live session at a time. Every callback checks it still belongs to the current session,
+// so a second page instance can't reset or end the first one by accident.
+let session = null
+let timers = null
+let saving = false // between Finish and the Summary page: Back is blocked so the save can't land on another page
+
+export default {
+  private: {
+    frame: '/common/pet/run0.png',
+    hr: 0,
+    lastHrAt: 0,
+    hrText: '--',
+    zoneName: 'Finding heart rate...',
+    zoneColor: '#9a7f88',
+    time: '00:00',
+    energy: 0,
+    finishText: 'Finish',
+    demo: false,
+    L: null
+  },
+
+  onInit() {
+    const z = ZONES.map((x, i) => tr(this, 'zone.z' + i, x.name))
+    this.L = {
+      zones: z, finding: tr(this, 'workout.finding', 'Finding heart rate...'), noHr: tr(this, 'workout.noHr', 'No heart rate: tap the heart'),
+      finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'), demo: tr(this, 'workout.demo', 'DEMO ')
+    }
+    this.zoneName = this.L.finding
+    this.finishText = this.L.finish
+  },
+
+  onReady() {
+    if (session) this.stopTimers()
+    const now = Date.now()
+    session = createSession(now)
+    const mine = session
+    timers = { anim: null, tick: null, poll: null, confirm: null, animName: '', animFps: 0, animIndex: 0, session: mine }
+    // A workout screen that sleeps stops counting, so keep it on until Finish.
+    try { brightness.setKeepScreenOn({ keepScreenOn: true }) } catch (e) { /* ignore */ }
+    this.startHr(mine)
+    this.setAnim('run', 6)
+    timers.tick = setInterval(() => this.tick(mine), 1000)
+  },
+
+  onDestroy() {
+    if (timers && timers.session === session) this.stopTimers()
+  },
+
+  // Swiping back works like the Finish button (needs a second tap to confirm).
+  onBackPress() {
+    if (saving) return true
+    if (!session) return false // nothing running: let the system go back
+    this.finish()
+    return true
+  },
+
+  startHr(mine) {
+    try {
+      health.subscribeSample({
+        dataType: HEART_RATE,
+        callback: data => this.onHr(mine, readHr(data)),
+        fail: err => console.log(`[PulsePal] subscribeSample failed: ${JSON.stringify(err)}`)
+      })
+    } catch (e) {
+      console.log(`[PulsePal] subscribeSample threw: ${e}`)
+    }
+    // Also poll, in case the subscription is slow to fire.
+    timers.poll = setInterval(() => {
+      if (this.demo || mine !== session) return
+      try {
+        const v = readHr(health.getHr())
+        if (v) this.onHr(mine, v)
+      } catch (e) { /* not available on this watch */ }
+    }, 2000)
+  },
+
+  onHr(mine, v) {
+    if (!v || this.demo || mine !== session) return
+    this.hr = v
+    this.hrText = String(v)
+    this.lastHrAt = Date.now()
+  },
+
+  // Tap the heart: fake a heart rate so the prototype can be tried at a desk.
+  // Once used, the workout is marked as a demo and earns no real energy.
+  toggleDemo() {
+    if (!session) return
+    this.demo = !this.demo
+    if (this.demo) session.demo = true
+    else { this.hr = 0; this.hrText = '--'; this.lastHrAt = 0 }
+  },
+
+  tick(mine) {
+    if (mine !== session) return
+    const now = Date.now()
+    const sec = elapsedSec(mine, now)
+
+    if (this.demo) {
+      this.hr = Math.round(130 + 40 * Math.sin(sec / 20) + Math.random() * 6 - 3)
+      this.hrText = String(this.hr)
+      this.lastHrAt = now
+    }
+
+    const fresh = this.lastHrAt && now - this.lastHrAt < HR_FRESH_MS
+    const hr = fresh ? this.hr : 0
+    const before = mine.peakZone
+    const z = tickSession(mine, now, hr)
+
+    if (hr) {
+      this.zoneName = (mine.demo ? this.L.demo : '') + this.L.zones[z]
+      this.zoneColor = ZONES[z].color
+      if (z > before && z >= 2) vibrator.vibrate({ mode: 'short' })
+    } else {
+      this.hrText = '--'
+      this.zoneName = sec >= 8 ? this.L.noHr : this.L.finding
+      this.zoneColor = '#9a7f88'
+    }
+    this.energy = whole(energyOf(mine.zoneMs))
+
+    this.time = clock(sec)
+
+    // The pet's animation follows your effort; while waiting for a reading it jogs gently.
+    const look = hr ? ZONES[z] : ZONES[1]
+    this.setAnim(look.anim, look.fps)
+  },
+
+  setAnim(name, fps) {
+    const t = timers
+    if (!t || (name === t.animName && fps === t.animFps)) return
+    if (t.anim) clearInterval(t.anim)
+    if (name !== t.animName) t.animIndex = 0
+    t.animName = name
+    t.animFps = fps
+    t.anim = setInterval(() => {
+      t.animIndex = (t.animIndex + 1) % FRAME_COUNT[t.animName]
+      this.frame = `/common/pet/${t.animName}${t.animIndex}.png`
+    }, Math.round(1000 / fps))
+  },
+
+  finish() {
+    if (!session) return
+    if (this.finishText === this.L.finish) {
+      this.finishText = this.L.again
+      timers.confirm = setTimeout(() => { this.finishText = this.L.finish }, 3000)
+      return
+    }
+    this.end()
+  },
+
+  end() {
+    const mine = session
+    if (!mine) return
+    const now = Date.now()
+    tickSession(mine, now, 0) // close the session at this moment without crediting more time
+    const w = finishSession(mine, now)
+    this.stopTimers()
+    session = null
+    saving = true
+    saveWorkout(w).then(res => {
+      saving = false
+      router.replace({
+        uri: 'summary',
+        params: {
+          energy: whole(w.energy),
+          time: clock(w.sec),
+          avgHr: w.avgHr,
+          unsynced: whole(res.state.unsynced),
+          demo: w.demo ? 1 : 0,
+          saved: res.ok ? 1 : 0,
+          id: res.ok ? w.id : ''
+        }
+      })
+    })
+  },
+
+  stopTimers() {
+    const t = timers
+    if (!t) return
+    ;[t.anim, t.tick, t.poll].forEach(x => x && clearInterval(x))
+    if (t.confirm) clearTimeout(t.confirm)
+    timers = null
+    try { health.unsubscribeSample({ dataType: HEART_RATE }) } catch (e) { /* ignore */ }
+    try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) { /* ignore */ }
+  }
+}
+</script>
+
+<style>
+@import '../common/pet.css';
+.clock {
+  color: #5b3b45;
+  font-size: 30px;
+  font-weight: bold;
+  margin-top: 8px;
+}
+.zone {
+  font-size: 22px;
+  font-weight: bold;
+  height: 30px;
+}
+.pet {
+  width: 200px;
+  height: 200px;
+}
+.gap {
+  margin-left: 20px;
+}
+</style>

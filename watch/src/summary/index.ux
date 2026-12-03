@@ -1,0 +1,116 @@
+<template>
+  <div class="page">
+    <text class="title">{{title}}</text>
+    <image class="pet" src="{{frame}}" />
+    <div class="row">
+      <image class="icon" src="/common/bolt.png" />
+      <text class="big">+{{energy}}</text>
+      <text class="small">{{time}}  {{avgText}} {{avgHr}}</text>
+    </div>
+    <text class="small note">{{note}}</text>
+    <div class="row btns">
+      <div class="btn half ghost" @click="done">
+        <text class="btn-text ghost-text">{{doneText}}</text>
+      </div>
+      <div class="btn half" if="{{id}}" @click="send">
+        <text class="btn-text">{{sendText}}</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import vibrator from '@system.vibrator'
+import { FRAME_COUNT } from '../common/game.js'
+import { tr } from '../common/text.js'
+
+let animTimer = null
+
+export default {
+  protected: {
+    energy: 0,
+    time: '00:00',
+    avgHr: 0,
+    unsynced: 0,
+    demo: 0,
+    saved: 1,
+    id: ''
+  },
+  private: {
+    frame: '/common/pet/cheer0.png',
+    title: 'Great job!',
+    avgText: 'avg',
+    doneText: 'Done',
+    sendText: 'To phone',
+    note: ''
+  },
+  onReady() {
+    this.title = tr(this, 'summary.title', 'Great job!')
+    this.avgText = tr(this, 'summary.avg', 'avg')
+    this.doneText = tr(this, 'summary.done', 'Done')
+    this.sendText = tr(this, 'summary.send', 'To phone')
+    if (Number(this.saved) !== 1) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
+    else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
+    else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy waiting for your phone')}`
+    vibrator.vibrate({ mode: 'long' })
+  },
+  onShow() {
+    // Cheer, pause a moment, cheer again.
+    this.stopAnim()
+    const hold = 8
+    let i = 0
+    animTimer = setInterval(() => {
+      i = (i + 1) % (FRAME_COUNT.cheer + hold)
+      this.frame = `/common/pet/cheer${Math.min(i, FRAME_COUNT.cheer - 1)}.png`
+    }, 80)
+  },
+  onHide() {
+    this.stopAnim()
+  },
+  onDestroy() {
+    this.stopAnim()
+  },
+  stopAnim() {
+    if (animTimer) { clearInterval(animTimer); animTimer = null }
+  },
+  done() {
+    router.back()
+  },
+  // Show this workout as a QR code for the phone. Back from there returns here.
+  send() {
+    router.push({ uri: 'sync', params: { id: this.id } })
+  }
+}
+</script>
+
+<style>
+@import '../common/pet.css';
+.title {
+  color: #5b3b45;
+  font-size: 30px;
+  font-weight: bold;
+  margin-top: 10px;
+}
+.pet {
+  width: 190px;
+  height: 190px;
+}
+.note {
+  margin-top: 4px;
+}
+.btns {
+  margin-top: 4px;
+}
+.half {
+  width: 150px;
+  margin-left: 6px;
+  margin-right: 6px;
+}
+.ghost {
+  background-color: #f3dde3;
+}
+.ghost-text {
+  color: #5b3b45;
+}
+</style>

@@ -1,0 +1,7 @@
+node_modules/
+watch/dist/
+watch/build/
+.temp_watch/
+.history/
+*.log
+.env
