@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <text class="hint">{{hint}}</text>
-    <div class="qrbox" if="{{code && canQr}}">
+    <div class="qrbox" if="{{code && canQr && qr === 'yes'}}">
       <qrcode class="qr" value="{{code}}"></qrcode>
     </div>
     <text class="small empty" if="{{code && !canQr}}">{{oldText}}</text>
@@ -99,10 +99,13 @@ export default {
       return
     }
     this.code = encodeWorkout(w)
-    const more = this.again ? '' : tr(this, 'sync.left', '{n} to send').replace('{n}', this.list.length) + '  '
+    // Count only workouts really waiting: one opened from the summary may be a demo or already sent.
+    const before = this.again || !!w.synced
+    const n = this.list.filter(x => !x.synced && !x.demo).length
+    const more = n > 0 ? tr(this, 'sync.left', '{n} to send').replace('{n}', n) + '  ' : ''
     const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
-    this.info = more + (this.again ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
-    this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : this.again ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
+    this.info = more + (before ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
+    this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : before ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
     // No code on screen (old watch system): there is nothing to scan, so the button only goes back.
     if (!this.canQr) this.btnText = tr(this, 'sync.back', 'Back')
   },

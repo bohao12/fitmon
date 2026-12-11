@@ -165,13 +165,15 @@
     $('goals').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < days || done ? 'on' : ''}"></i>`).join('')}</span>` +
       `<span><b>${done ? t('Weekly goal done: free summon earned!') : t('This week: {d}/{n} workout days → free summon', { d: days, n })}</b><small>${next}</small></span>`;
   }
+  // The first bot you haven't beaten yet (-1 once all are beaten): odds previews compare against it.
+  function nextBot() { return S.battle.cleared < B.BOTS.length ? S.battle.cleared : -1; }
   function renderTrain() {
     const s = S.owned[S.partner], left = G.dailyLeft(S), gain = left > 0 ? 2 : 1, n = G.DAILY_BONUS, streak = G.streakNow(S);
     $('daily').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < n - left ? 'on' : ''}"></i>`).join('')}</span>` +
       `<span><b>${left > 0 ? t(left === 1 ? 'Daily bonus: {n} double drill left' : 'Daily bonus: {n} double drills left', { n: left }) : t('Daily bonus done. See you tomorrow!')}</b>` +
       `<small>${t('The first {n} drills each day give +2.', { n })} ${streak > 0 ? t(streak === 1 ? 'Streak: {n} day' : 'Streak: {n} days', { n: streak }) : t('Train today to start a streak.')}</small></span>`;
     // How each drill moves your odds against the next bot you haven't beaten (same fights, same seeds).
-    const next = S.battle.cleared < B.BOTS.length ? S.battle.cleared : -1;
+    const next = nextBot();
     const now = next >= 0 ? G.winChance(S, next, 150) : 0;
     const after = k => {
       const me = Object.assign({}, s); me[k] = Math.min(G.STAT_MAX, me[k] + gain);
@@ -179,9 +181,9 @@
       return G.winChance(Object.assign({}, S, { owned }), next, 150);
     };
     $('drills').innerHTML = DRILLS.map(d => {
-      const c = G.trainCost(s[d.k]), max = s[d.k] >= G.STAT_MAX;
+      const c = G.trainCost(s[d.k]), max = s[d.k] >= G.STAT_MAX, g = Math.max(1, Math.min(gain, G.STAT_MAX - s[d.k]));
       const odds = next >= 0 && !max ? ` <span class="odds">${t('vs {bot}: {a} → {b}', { bot: L.bots[B.BOTS[next].id].name, a: pct(now), b: pct(after(d.k)) })}</span>` : '';
-      return `<div class="drill"><b>${d.name}</b><small>${d.desc} <b class="gainx${gain > 1 ? ' x2' : ''}">+${gain} ${d.stat}</b>${odds}</small><button class="btn" data-k="${d.k}" ${max || S.energy < c ? 'disabled' : ''}>${max ? t('Max') : BOLT + ' ' + c}</button></div>`;
+      return `<div class="drill"><b>${d.name}</b><small>${d.desc} <b class="gainx${g > 1 ? ' x2' : ''}">+${g} ${d.stat}</b>${odds}</small><button class="btn" data-k="${d.k}" ${max || S.energy < c ? 'disabled' : ''}>${max ? t('Max') : BOLT + ' ' + c}</button></div>`;
     }).join('');
   }
   function renderSummon() {
@@ -303,9 +305,12 @@
       $('r-line').textContent = x.isNew ? t('Joined your team.') : x.rankUp ? t('Rank up! {pet} is now rank {rank}: +1 to every stat. +{shards} shards.', { pet: g.name, rank: S.owned[x.id].rank, shards: x.shards }) : t('{pet} is at max rank: +{shards} shards.', { pet: g.name, shards: x.shards });
       $('r-skill').innerHTML = skillBox(x.id);
       $('r-set').hidden = x.id === S.partner;
-      // A new pet starts at its base stats: say so before it replaces a trained partner.
-      const lv = G.level(S.owned[x.id]), plv = G.level(S.owned[S.partner]);
-      if (x.id !== S.partner && lv < plv) $('r-line').textContent += ' ' + t('Lv {a} now, weaker than {pet} (Lv {b}) until it trains.', { a: lv, pet: G.look(S.partner).name, b: plv });
+      // Before it replaces your partner: both pets' odds against the next bot, as on the Train tab.
+      const nb = nextBot();
+      if (x.id !== S.partner && nb >= 0) {
+        const a = G.winChance(Object.assign({}, S, { partner: x.id }), nb, 150), b = G.winChance(S, nb, 150);
+        $('r-line').textContent += ' ' + t('vs {bot} on Auto: {pet} {a}, {partner} {b}.', { bot: L.bots[B.BOTS[nb].id].name, pet: g.name, a: pct(a), partner: G.look(S.partner).name, b: pct(b) });
+      }
       play('g-rev', 'cheer', 12, { who: x.id, onEnd: () => idle('g-rev', x.id) });
     } else {
       $('r-one').hidden = true; $('r-ten').hidden = false;
@@ -323,8 +328,10 @@
     $('reveal').hidden = true; delete clips['g-rev'];
     $('capsule').classList.remove('shake', 'open'); $('glow').classList.remove('on');
     busy = false; setInert();
-    const back = pullBtn && $(pullBtn);
-    if (back && !back.disabled) back.focus({ preventScroll: true });
+    // Back to the button that pulled; if it's now disabled (last ticket used), the other one, else the tab.
+    const back = [pullBtn, 'pull1', 'pull10'].map(id => id && $(id)).find(b => b && !b.disabled) || document.querySelector('.tabs button[data-v="summon"]');
+    if (back) back.focus({ preventScroll: true });
+    if (pendingDuel) setTimeout(playPendingDuel, 300);
   }
   $('r-ok').addEventListener('click', closeReveal);
   $('r-set').addEventListener('click', () => { if (lastPull && lastPull.length === 1) setPartner(lastPull[0].id); closeReveal(); });
@@ -407,6 +414,9 @@
     }
     $('a-skillbox').hidden = !f.live;
     $('a-run').hidden = false; $('a-end').hidden = true;
+    // A bot fight can be forfeited; a leader duel is already decided and only replays.
+    $('a-quit').textContent = f.live ? t('Forfeit') : t('Close replay');
+    $('a-skip').textContent = f.live ? t('Auto-finish') : t('Skip to result');
     $('a-speed').textContent = speed + '×';
     $('arena').hidden = false;
     $('toast').classList.remove('on');
@@ -651,7 +661,7 @@
   // Worked out from both, so closing one never frees the background under the other.
   function setInert() {
     const on = busy || !$('arena').hidden || !$('scan').hidden || !$('gain').hidden || !$('away').hidden || !$('reveal').hidden;
-    ['main', 'tabs'].forEach(id => { const el = id === 'tabs' ? document.querySelector('.tabs') : $(id); if (el) el.inert = on; });
+    ['main', '.tabs', '.top'].forEach(sel => { const el = sel[0] === '.' ? document.querySelector(sel) : $(sel); if (el) el.inert = on; });
   }
   $('a-quit').addEventListener('click', () => {
     // Once the battle is decided (final move still animating), leaving keeps the real result.
@@ -671,7 +681,7 @@
   // A duel waits until the arena is free, so it never replaces a running bot fight.
   let pendingDuel = null;
   function playPendingDuel() {
-    if (!pendingDuel || (fight && !$('arena').hidden) || !$('scan').hidden || !$('gain').hidden) return;
+    if (!pendingDuel || busy || !$('reveal').hidden || (fight && !$('arena').hidden) || !$('scan').hidden || !$('gain').hidden) return;
     const d = pendingDuel; pendingDuel = null;
     startFight({ duel: d });
   }
@@ -729,7 +739,7 @@
       rows.push(`${t('No bonus this time')}<b>${miss.join(' · ')}</b>`);
       rows.push(`<small>${t('Workouts of {m}+ minutes with a heart rate also earn the daily bonus, count for the weekly goal and can set a record.', { m: G.BONUS_MIN })}</small>`);
     }
-    if (res.challengeWaits) rows.push(`<small>${t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })}</small>`);
+    if (res.challengeWaits) rows.push(`<small>${res.challengeWaits === 'rest' ? t('No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.') : t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })}</small>`);
     $('g-total').textContent = '+' + (e + (b.energy || 0));
     $('g-list').innerHTML = rows.map(r => `<li>${r}</li>`).join('');
     // What it buys: drills now affordable and progress to the next summon.
@@ -745,7 +755,8 @@
   }
   $('g-ok').addEventListener('click', () => {
     $('gain').hidden = true; setInert();
-    if (pendingDuel) setTimeout(playPendingDuel, 200);
+    // Straight into the duel, so nothing else (a summon) can start in between.
+    if (pendingDuel) playPendingDuel();
   });
 
   // ---- scanning the watch's QR code ----

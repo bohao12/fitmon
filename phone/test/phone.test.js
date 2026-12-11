@@ -601,8 +601,13 @@ test('1d round 4: a workout under 10 minutes leaves the leader challenge open', 
   const S = Game.newSave(), t0 = Date.now();
   Game.startChallenge(S, Leaders.leadersNear(1.2966, 103.7764)[0], { here: true, now: t0 });
   const r = Game.addWorkout(S, { id: 'qs', at: t0 + 1000, sec: 30, energy: 0.5, effortByMin: [1] }, t0 + 60000);
-  assert.equal(r.duel, null); assert.equal(r.challengeWaits, true); assert.ok(S.challenge);
+  assert.equal(r.duel, null); assert.equal(r.challengeWaits, 'short'); assert.ok(S.challenge);
   assert.equal(S.leaders.losses, 0);
   const r2 = Game.addWorkout(S, Object.assign(workoutAt(t0 + 2000, 12, 4, 'ql'), { sec: 720 }), t0 + 60000);
   assert.ok(r2.duel); assert.equal(S.challenge, null);
+  // A long workout with no heart-rate effort doesn't use the challenge up either, and says why.
+  const T = Game.newSave();
+  Game.startChallenge(T, Leaders.leadersNear(1.2966, 103.7764)[0], { here: true, now: t0 });
+  const r3 = Game.addWorkout(T, { id: 'qr', at: t0 + 1000, sec: 900, energy: 0, effortByMin: Array(15).fill(0) }, t0 + 60000);
+  assert.equal(r3.duel, null); assert.equal(r3.challengeWaits, 'rest'); assert.ok(T.challenge);
 });

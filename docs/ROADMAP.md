@@ -100,6 +100,13 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 - The challenge card explains the record (like 10 minutes averaging zone X) and how far your best is from it.
 - Accessibility: "Use a photo" is a real button, the partner on Home works with Enter/Space, darker text on bright buttons, focus outlines. Level and rank labels are translated.
 
+**Fifth review round (verification)**
+- Watch: the summary says "Counts for bonuses!" (only the phone knows if today's bonus is still free) and the hint names the heart-rate zone. Sync counts only workouts really waiting; a sent one reopened from the summary says "Sent before". The QR code appears only after the watch confirms it can show one.
+- Phone: a long workout with no heart-rate effort also says the challenge is still open. Drills show +1 when only 1 point is left before the cap.
+- The receipt starts the duel directly and a duel waits for an open summon reveal, so they can't overlap. The header is locked during a summon too; focus falls back to the other pull button or the Summon tab.
+- "Make partner" compares both pets' Auto odds against the next bot instead of their levels.
+- Leader replays say "Close replay" / "Skip to result"; only bot fights say "Forfeit". Stronger contrast on violet buttons and badges.
+
 ## Iteration 2: real sync
 
 - Small server (accounts, device pairing code shown on the watch, workout upload with ids, acknowledgements).

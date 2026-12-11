@@ -48,8 +48,9 @@ export default {
     retrying: false
   },
   onReady() {
-    // A workout that counts for the phone's daily bonus, weekly goal and first-workout summon says so.
-    this.title = Number(this.bonus) === 1 ? tr(this, 'summary.bonus', 'Bonus workout!') : tr(this, 'summary.title', 'Great job!')
+    // A workout long and hard enough for the phone's bonuses says so. Whether a bonus is still free today
+    // (daily bonus already taken, weekly goal done) only the phone knows, so it says "counts", not what it pays.
+    this.title = Number(this.bonus) === 1 ? tr(this, 'summary.bonus', 'Counts for bonuses!') : tr(this, 'summary.title', 'Great job!')
     this.avgText = tr(this, 'summary.avg', 'avg')
     this.doneText = tr(this, 'summary.done', 'Done')
     this.sendText = tr(this, 'summary.send', 'To phone')
@@ -64,7 +65,7 @@ export default {
     this.doneText = ok ? tr(this, 'summary.done', 'Done') : tr(this, 'summary.retry', 'Save again')
     if (!ok) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
     else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
-    else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonuses need 10 min with heart rate')
+    else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonuses need 10 min in a heart-rate zone')
     else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy waiting for your phone')}`
   },
   onShow() {

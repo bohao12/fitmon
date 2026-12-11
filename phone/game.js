@@ -267,8 +267,9 @@
     // A test-tool sample only plays a practice duel: no reward, no area, and the challenge stays open.
     // A workout under 10 minutes can't fill a best-10-minute window, so it leaves the challenge open
     // instead of using it up (a short walk to the leader shouldn't cost your attempt).
-    var fits = c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS && effort > 0;
-    if (fits && sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = true;
+    var fits = c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS;
+    if (fits && sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = 'short';
+    else if (fits && effort <= 0) out.challengeWaits = 'rest';
     else if (fits) out.duel = settleChallenge(S, mins, at, !!w.sample);
     return out;
   }
