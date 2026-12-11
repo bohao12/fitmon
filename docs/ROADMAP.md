@@ -91,6 +91,15 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 - A test sample during a challenge plays a practice duel: no reward, no area, challenge stays open.
 - A scan in a paused tab is refused cleanly. Test tools follow `?test=1` on each load. The drill estimate follows the daily doubles and the cap. The reward time zone is fixed by the first reward, not by opening the app.
 
+**Fourth review round (flow audit)**
+- Watch: the summary says "Bonus workout!" only when the phone will really pay the bonus (10+ min with a heart rate and enough effort), otherwise it says what bonuses need. Home shows how many workouts wait, not just the energy. Sync shows "{n} to send", and only a real API level 2+ offers QR codes.
+- Phone receipt: a short workout says exactly what was missing ("5:00 of 10:00 long", "effort 7 of 10"), and a workout under 10 minutes during a challenge says the challenge is still open.
+- Switching to another leader while a challenge is open takes a second tap. Location errors stop the position watch and go back to the sample area.
+- Drills show how each one moves your odds against the next bot ("vs Pip: 69% → 81%"); the ladder says its estimate is for Auto. The shard shop shows shards owned / needed.
+- Summon: the app is locked during the capsule animation, focus moves to the reveal and back. The 10× reveal shows pet names; "Make partner" warns when the new pet is weaker than your trained partner.
+- The challenge card explains the record (like 10 minutes averaging zone X) and how far your best is from it.
+- Accessibility: "Use a photo" is a real button, the partner on Home works with Enter/Space, darker text on bright buttons, focus outlines. Level and rank labels are translated.
+
 ## Iteration 2: real sync
 
 - Small server (accounts, device pairing code shown on the watch, workout upload with ids, acknowledgements).

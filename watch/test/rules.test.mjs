@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   MAX_HR, ZONES, MAX_TICK_MS, MAX_WORKOUTS, MAX_PENDING, zoneFor, readHr, whole, createSession, tickSession,
-  energyOf, finishSession, normalizeState, addWorkout, elapsedSec
+  energyOf, finishSession, normalizeState, addWorkout, elapsedSec, bonusReady
 } from '../src/common/rules.js'
 
 const hrIn = z => Math.ceil(ZONES[z].min * MAX_HR) + 1
@@ -206,4 +206,11 @@ test('a forward clock jump adds at most one tick of workout time', () => {
   for (let t = 1; t <= 570; t++) tickSession(s, t * 1000, hrIn(3)) // 9:30
   tickSession(s, 570000 + 3600000, hrIn(3)) // watch time moved an hour ahead
   assert.ok(elapsedSec(s) <= 575)
+})
+
+test('bonusReady matches the phone rule: 10+ min, effort 10+ in the best 10 min, not a demo', () => {
+  assert.equal(bonusReady({ sec: 600, effortByMin: Array(10).fill(1) }), true)
+  assert.equal(bonusReady({ sec: 599, effortByMin: Array(10).fill(3) }), false)
+  assert.equal(bonusReady({ sec: 900, effortByMin: Array(10).fill(0.9) }), false)
+  assert.equal(bonusReady({ sec: 900, effortByMin: Array(10).fill(3), demo: true }), false)
 })

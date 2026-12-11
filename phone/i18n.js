@@ -155,7 +155,18 @@
     'Crit!': '暴击！', 'Workout': '运动', 'demo': '演示', '{m}/{d}, {time}': '{m}月{d}日 {time}',
     "Couldn't save on this phone, so the workout wasn't added. Try again.": '手机上无法保存，这次运动没有加上。请再试一次。',
     'No workouts yet. Do one with your watch, then scan it here. You start with 240 energy to try a summon.': '还没有运动记录。戴着手表运动，然后在这里扫码。你有 240 点初始能量，可以先试试召唤。',
-    'Tap a pet to make it your partner. Your partner trains and battles here. The watch shows Mochi for now.': '点一只萌宠设为搭档。搭档在这里训练和对战。手表上暂时显示麻薯。'
+    'Tap a pet to make it your partner. Your partner trains and battles here. The watch shows Mochi for now.': '点一只萌宠设为搭档。搭档在这里训练和对战。手表上暂时显示麻薯。',
+    // iteration 1d, round 4
+    'Lv {n}': 'Lv.{n}', 'R{n}': '{n}阶', 'win ~{p} on Auto': '自动胜率约 {p}', 'vs {bot}: {a} → {b}': '对 {bot}：{a} → {b}',
+    '{have}/{price} shards': '碎片 {have}/{price}', 'Forfeit': '认输', 'Auto-finish': '直接出结果',
+    'Cheer with your partner': '和搭档一起加油', 'Your partner, training': '你的搭档正在训练',
+    'Lv {a} now, weaker than {pet} (Lv {b}) until it trains.': '现在 Lv.{a}，训练前比 {pet}（Lv.{b}）弱。',
+    'No bonus this time': '这次没有奖励', '{a} of {b}:00 long': '时长 {a} / {b}:00', 'effort {a} of {b}': '强度 {a} / {b}',
+    'Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.': '不到 {m} 分钟，不能用来挑战霸主。挑战仍然有效。',
+    'That is like 10 minutes averaging zone {z}.': '相当于 10 分钟平均心率区间 {z}。',
+    'Your best so far is {p}: you have beaten this before.': '你的最好成绩是 {p}：你以前超过过这个记录。',
+    'Your best so far is {p}: beat it by more than {d}.': '你的最好成绩是 {p}：要比它再高出 {d} 以上。',
+    'You are already challenging {old}. Tap again to switch to {name}.': '你正在挑战 {old}。再点一次改为挑战 {name}。',
   };
 
   // ---- game data ----

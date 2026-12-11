@@ -23,7 +23,7 @@ import brightness from '@system.brightness'
 import vibrator from '@system.vibrator'
 import {
   ZONES, FRAME_COUNT, HR_FRESH_MS, readHr, clock, whole,
-  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout, MAX_SESSION_SEC
+  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout, MAX_SESSION_SEC, bonusReady
 } from '../common/game.js'
 import { tr } from '../common/text.js'
 
@@ -169,7 +169,8 @@ export default {
       this.zoneName = asking ? this.L.demoAsk : sec >= 8 ? this.L.noHr : this.L.finding
       this.zoneColor = '#9a7f88'
     }
-    this.energy = whole(energyOf(mine.zoneMs))
+    // A demo keeps nothing, so it counts nothing either.
+    this.energy = mine.demo ? 0 : whole(energyOf(mine.zoneMs))
 
     this.time = clock(sec)
 
@@ -217,7 +218,8 @@ export default {
       router.replace({
         uri: 'summary',
         params: {
-          energy: whole(w.energy),
+          energy: w.demo ? 0 : whole(w.energy),
+          bonus: bonusReady(w) ? 1 : 0,
           time: clock(w.sec),
           avgHr: w.avgHr,
           unsynced: whole(res.state.unsynced),

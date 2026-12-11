@@ -244,3 +244,13 @@ export function markSynced(raw, id) {
   st.unsynced = waitingEnergy(st.workouts)
   return st
 }
+
+// Does this workout count for the phone's bonuses (first-workout summon, daily bonus, weekly goal)?
+// Same rule as phone/game.js: not a demo, 10+ minutes, and at least 10 effort in the best 10 minutes.
+export const BONUS_SEC = 600
+export const BONUS_EFFORT = 10
+export function bonusReady(w) {
+  if (!w || w.demo || !(w.sec >= BONUS_SEC)) return false
+  const best = bestWindow(w.effortByMin).reduce((a, x) => a + Math.round(x * 100), 0) / 100
+  return best >= BONUS_EFFORT
+}

@@ -58,14 +58,16 @@ h2 small{font:700 13px Nunito,sans-serif;color:var(--soft)}
 .feed b{display:block;font-size:15px}
 .feed small{color:var(--soft);font-size:13px}
 .gain{display:flex;align-items:center;gap:2px;font-weight:800;white-space:nowrap}
-.btn{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap;width:100%;min-height:48px;border-radius:16px;background:var(--pink);color:#fff;font-weight:800;font-size:16px;margin-top:10px;padding:0 12px}
+.btn{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap;width:100%;min-height:48px;border-radius:16px;background:var(--pink);color:#2a1d2b;font-weight:800;font-size:16px;margin-top:10px;padding:0 12px}
 .btn:active{transform:translateY(1px)}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
-.btn svg{width:17px;height:17px;fill:#fff;flex:none}
-.btn.violet{background:var(--violet)}
+.btn svg{width:17px;height:17px;fill:currentColor;flex:none}
+.btn:focus-visible,.cbtn:focus-visible,.skillbtn:focus-visible,.mate:focus-visible,.girl:focus-visible{outline:3px solid var(--violet);outline-offset:2px}
+.btn.violet{background:var(--violet);color:#fff}
 .btn.ghost{background:var(--line);color:var(--ink)}.btn.ghost svg{fill:var(--ink)}
 .btn.small{min-height:38px;font-size:14px;margin:0;width:auto;border-radius:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row2:has(> [hidden]){grid-template-columns:1fr} /* one button left: full width */
 .btn.small.wide{width:100%;margin-top:8px}
 #challenge .row2{margin-top:8px}
 .feed li.empty{display:block;font-size:14px;color:var(--soft);padding:6px 0}
@@ -80,6 +82,7 @@ h2 small{font:700 13px Nunito,sans-serif;color:var(--soft)}
 .drill+.drill{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 .drill b{font-size:16px}
 .drill small{grid-column:1;color:var(--soft);font-size:13px}
+.drill .odds{display:block;font-size:12px;color:var(--soft)}
 .drill .btn{grid-row:1/3;grid-column:2;width:auto;padding:0 14px;margin:0;font-size:15px}
 .capsule{position:absolute;left:50%;bottom:4%;width:62%;height:auto;transform:translateX(-50%)}
 .capsule.shake{animation:shake .12s linear 7}
@@ -199,7 +202,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .say small{display:block;color:var(--soft);font-size:12px}
 .ctl{display:flex;gap:6px}
 .cbtn{min-height:44px;padding:0 12px;border-radius:14px;background:var(--line);font-weight:800;font-size:14px;white-space:nowrap}
-.cbtn.go{background:var(--pink);color:#fff}
+.cbtn.go{background:var(--pink);color:#2a1d2b}
 .skillbox{display:flex;align-items:center;gap:8px}
 .auto{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:800;color:var(--soft);cursor:pointer}
 .skillbtn{position:relative;overflow:hidden;min-width:138px;min-height:48px;border-radius:16px;background:#2a1d2b;color:#fff;padding:2px 14px;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.15}
@@ -208,7 +211,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .skillbtn b{font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif}
 .skillbtn small{font-size:11px;font-weight:700;opacity:.85}
 .skillbtn[disabled]{cursor:default}
-.skillbtn.ready{background:var(--pink);animation:glow .8s ease-in-out infinite alternate}
+.skillbtn.ready{background:var(--pink);color:#2a1d2b;animation:glow .8s ease-in-out infinite alternate}
 @keyframes glow{from{box-shadow:0 0 0 0 rgba(255,125,158,.75)}to{box-shadow:0 0 0 9px rgba(255,125,158,0)}}
 /* leader challenge, areas you lead, daily training */
 .challenge{border:2px solid var(--violet)}
@@ -259,12 +262,13 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .grid10 .t3{background:color-mix(in srgb,var(--r3) 60%,var(--card))}
 .grid10 .mini{aspect-ratio:1}
 .grid10 em{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);font:800 9px Nunito,sans-serif;font-style:normal;background:var(--pink);color:#fff;padding:0 5px;border-radius:99px;white-space:nowrap}
+.grid10 .nm{display:block;margin:0 0 8px;font:800 10px Nunito,sans-serif;text-align:center;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid10 em.up{background:var(--violet)}.grid10 em.sh{background:#6d6070}
 .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding:4px 6px 10px}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:52px;justify-content:center;font-size:12px;font-weight:800;color:var(--soft);border-radius:14px}
 .tabs svg{width:24px;height:24px;fill:currentColor}
 .tabs button[aria-selected=true]{color:var(--pink)}
-.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;padding:8px 16px;border-radius:99px;opacity:0;transition:.25s;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:9}
+.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;line-height:1.35;padding:8px 16px;border-radius:18px;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:92%;text-align:center;z-index:9}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){.capsule.shake,.arena.shake,.arena.shake-big,.fighter,.skillbtn.ready{animation:none!important}.fx{animation-duration:.01s!important}.glow,.capsule #lid,.bar i,.hp .bar i{transition:none}.pop,.banner{animation-duration:.01s}}
 </style>
@@ -282,7 +286,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
   <main id="main">
     <!-- HOME -->
     <section id="v-home">
-      <div class="scene" id="scene-home"><span class="hint">Tap me</span><div class="girl" id="g-home" role="img" aria-label="Your partner"></div></div>
+      <div class="scene" id="scene-home"><span class="hint">Tap me</span><div class="girl" id="g-home" role="button" tabindex="0" aria-label="Cheer with your partner"></div></div>
       <div class="card">
         <h2>From your watch <small>energy comes from heart-rate zones</small></h2>
         <div class="goals" id="goals"></div>
@@ -298,7 +302,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 
     <!-- TRAIN -->
     <section id="v-train" hidden>
-      <div class="scene short"><div class="girl" id="g-train" role="img" aria-label="Your partner training"></div></div>
+      <div class="scene short"><div class="girl" id="g-train" role="img" aria-label="Your partner, training"></div></div>
       <div class="card"><h2>Training drills</h2><div class="daily" id="daily"></div><div id="drills"></div></div>
       <div class="card"><h2>Stats</h2><div id="stats-train"></div>
         <p class="note">Stamina gives HP in battle, Power gives damage, Speed lets your pet act more often, dodge and land critical hits.</p></div>
@@ -342,6 +346,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
     <!-- BATTLE -->
     <section id="v-battle" hidden>
       <div class="card challenge" id="challenge" style="margin-top:0" hidden></div>
+      <div class="card"><h2>Bot ladder <small id="ladder-rec"></small></h2><div id="ladder"></div>
+        <p class="note">Practice here. Pets fight on their own with their trained stats; you fire the special skill when its meter is full (or switch on Auto). Beat a bot to unlock the next one; the first win gives energy.</p></div>
       <div class="card">
         <h2>Area leaders near you <small id="ld-rec"></small></h2>
         <div class="map" id="map"></div>
@@ -350,8 +356,6 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
           <label class="here"><input type="checkbox" id="here"> Test: pretend I'm there</label></div>
         <div id="leaders"></div>
       </div>
-      <div class="card"><h2>Bot ladder <small id="ladder-rec"></small></h2><div id="ladder"></div>
-        <p class="note">Practice here. Pets fight on their own with their trained stats; you fire the special skill when its meter is full (or switch on Auto). Beat a bot to unlock the next one; the first win gives energy.</p></div>
     </section>
 
     <!-- TEAM -->
@@ -381,7 +385,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
       <div class="fighter foe" id="f1"></div>
     </div>
     <div class="abar">
-      <div class="ctl" id="a-run"><button class="cbtn" id="a-quit">Leave</button><button class="cbtn" id="a-speed">1×</button><button class="cbtn" id="a-skip">Skip</button></div>
+      <div class="ctl" id="a-run"><button class="cbtn" id="a-quit">Forfeit</button><button class="cbtn" id="a-speed">1×</button><button class="cbtn" id="a-skip">Auto-finish</button></div>
       <div class="ctl" id="a-end" hidden><button class="cbtn" id="a-back">Back</button><button class="cbtn go" id="a-again">Rematch</button></div>
       <div class="say" id="say" aria-live="polite"></div>
       <div class="skillbox" id="a-skillbox"><label class="auto"><input type="checkbox" id="a-auto">Auto</label><button class="skillbtn" id="a-skill" disabled><i id="a-skm"></i><b id="a-skn">Skill</b><small id="a-skh"></small></button></div>
@@ -396,7 +400,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
       <div class="head">Scan the watch</div>
       <div class="cam" id="scan-cam" hidden><video id="scan-video" playsinline muted></video><i class="aim"></i></div>
       <p id="scan-msg" aria-live="polite"></p>
-      <div class="row2"><button class="btn ghost" id="scan-cancel">Cancel</button><label class="btn" for="scan-photo">Use a photo</label></div>
+      <div class="row2"><button class="btn ghost" id="scan-cancel">Cancel</button><button class="btn" id="scan-photo-btn">Use a photo</button></div>
       <input type="file" accept="image/*" id="scan-photo" hidden>
     </div>
   </div>

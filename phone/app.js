@@ -144,7 +144,7 @@
   function header() {
     const p = G.look(S.partner), s = S.owned[S.partner];
     $('pname').textContent = p.name; $('pstars').textContent = stars(p.rarity);
-    $('plv').textContent = 'Lv ' + G.level(s) + (s.rank > 1 ? ' · R' + s.rank : '');
+    $('plv').textContent = t('Lv {n}', { n: G.level(s) }) + (s.rank > 1 ? ' · ' + t('R{n}', { n: s.rank }) : '');
     $('en').textContent = S.energy; $('sh').textContent = S.gacha.shards;
   }
   function renderHome() {
@@ -170,9 +170,18 @@
     $('daily').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < n - left ? 'on' : ''}"></i>`).join('')}</span>` +
       `<span><b>${left > 0 ? t(left === 1 ? 'Daily bonus: {n} double drill left' : 'Daily bonus: {n} double drills left', { n: left }) : t('Daily bonus done. See you tomorrow!')}</b>` +
       `<small>${t('The first {n} drills each day give +2.', { n })} ${streak > 0 ? t(streak === 1 ? 'Streak: {n} day' : 'Streak: {n} days', { n: streak }) : t('Train today to start a streak.')}</small></span>`;
+    // How each drill moves your odds against the next bot you haven't beaten (same fights, same seeds).
+    const next = S.battle.cleared < B.BOTS.length ? S.battle.cleared : -1;
+    const now = next >= 0 ? G.winChance(S, next, 150) : 0;
+    const after = k => {
+      const me = Object.assign({}, s); me[k] = Math.min(G.STAT_MAX, me[k] + gain);
+      const owned = Object.assign({}, S.owned); owned[S.partner] = me;
+      return G.winChance(Object.assign({}, S, { owned }), next, 150);
+    };
     $('drills').innerHTML = DRILLS.map(d => {
       const c = G.trainCost(s[d.k]), max = s[d.k] >= G.STAT_MAX;
-      return `<div class="drill"><b>${d.name}</b><small>${d.desc} <b class="gainx${gain > 1 ? ' x2' : ''}">+${gain} ${d.stat}</b></small><button class="btn" data-k="${d.k}" ${max || S.energy < c ? 'disabled' : ''}>${max ? t('Max') : BOLT + ' ' + c}</button></div>`;
+      const odds = next >= 0 && !max ? ` <span class="odds">${t('vs {bot}: {a} → {b}', { bot: L.bots[B.BOTS[next].id].name, a: pct(now), b: pct(after(d.k)) })}</span>` : '';
+      return `<div class="drill"><b>${d.name}</b><small>${d.desc} <b class="gainx${gain > 1 ? ' x2' : ''}">+${gain} ${d.stat}</b>${odds}</small><button class="btn" data-k="${d.k}" ${max || S.energy < c ? 'disabled' : ''}>${max ? t('Max') : BOLT + ' ' + c}</button></div>`;
     }).join('');
   }
   function renderSummon() {
@@ -189,7 +198,8 @@
       o.pets.map(id => `<tr><td>&nbsp;&nbsp;${G.look(id).name}</td><td>${(o.each * 100).toFixed(1)}%</td></tr>`).join('')).join('');
     $('shop').innerHTML = R.map(p => {
       const own = S.owned[p.id], price = GA.SHOP_PRICE[p.rarity], maxed = own && own.rank >= GA.MAX_RANK;
-      const what = maxed ? t('Max rank') : own ? t('Rank {a} → {b}', { a: own.rank, b: own.rank + 1 }) : t('Not in your team yet');
+      let what = maxed ? t('Max rank') : own ? t('Rank {a} → {b}', { a: own.rank, b: own.rank + 1 }) : t('Not in your team yet');
+      if (!maxed && S.gacha.shards < price) what += ' · ' + t('{have}/{price} shards', { have: S.gacha.shards, price });
       return `<div class="shop"><div class="mini" id="shop-${p.id}"></div><span><b>${p.name}</b> <span class="stars">${stars(p.rarity)}</span><small>${what}</small></span>` +
         `<button class="btn small violet" data-buy="${p.id}" ${maxed || S.gacha.shards < price ? 'disabled' : ''}>${GEM} ${price}</button></div>`;
     }).join('');
@@ -206,7 +216,7 @@
       let sub = t('{title} · power {p}', { title: tr.title, p: B.power(b.stats) });
       if (open) {
         const c = G.winChance(S, i, 150);
-        sub += ` · <span class="chance ${c >= 0.6 ? 'good' : c >= 0.3 ? 'mid' : 'bad'}">${t('win ~{p}', { p: pct(c) })}</span>`;
+        sub += ` · <span class="chance ${c >= 0.6 ? 'good' : c >= 0.3 ? 'mid' : 'bad'}">${t('win ~{p} on Auto', { p: pct(c) })}</span>`;
       }
       if (beaten) sub += ` · <span class="done">${t('beaten')}</span>`;
       else if (open) sub += ' · ' + t('first win +{n} energy', { n: B.FIRST_WIN_ENERGY[i] });
@@ -225,9 +235,9 @@
     $('team').innerHTML = R.map(g => {
       const own = S.owned[g.id];
       return `<button class="mate${own ? '' : ' locked'}${g.id === S.partner ? ' on' : ''}" data-id="${g.id}" ${own ? '' : 'disabled'}>` +
-        (g.id === S.partner ? `<span class="badge">${t('Partner')}</span>` : '') + (own && own.rank > 1 ? `<span class="rank">R${own.rank}</span>` : '') +
+        (g.id === S.partner ? `<span class="badge">${t('Partner')}</span>` : '') + (own && own.rank > 1 ? `<span class="rank">${t('R{n}', { n: own.rank })}</span>` : '') +
         `<div class="mini" id="t-${g.id}"></div><b>${own ? g.name : '???'}</b><span class="stars">${stars(g.rarity)}</span>` +
-        `<small>${own ? `Lv ${G.level(own)} · ${own.sta}/${own.pow}/${own.spd}` : t('Summon to unlock')}</small></button>`;
+        `<small>${own ? `${t('Lv {n}', { n: G.level(own) })} · ${own.sta}/${own.pow}/${own.spd}` : t('Summon to unlock')}</small></button>`;
     }).join('');
     R.forEach(g => still($('t-' + g.id), g.id));
     $('skills-title').textContent = t('{pet}\'s skills', { pet: G.look(S.partner).name });
@@ -248,6 +258,7 @@
 
   // ---- home -----------------------------------------------------------------------------------
   $('g-home').addEventListener('click', () => cheerThenIdle('g-home'));
+  $('g-home').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cheerThenIdle('g-home'); } });
   $('sync').addEventListener('click', () => syncWorkout());
   $('scan-btn').addEventListener('click', () => openScan());
 
@@ -263,14 +274,17 @@
   });
 
   // ---- summon ---------------------------------------------------------------------------------
-  let busy = false, lastPull = null;
+  // busy: from the pull until the reveal is closed. The rest of the app is inert meanwhile, so the
+  // tabs can't be switched under the capsule animation.
+  let busy = false, lastPull = null, pullBtn = null;
   $('pull1').addEventListener('click', () => pull(1));
   $('pull10').addEventListener('click', () => pull(10));
   function pull(n) {
     if (busy) return;
     const r = commit(S => G.summon(S, n));
     if (!r.ok) { if (!r.failed) toast(t('Not enough energy. Time to move!')); render(); return; }
-    busy = true;
+    busy = true; pullBtn = n === 1 ? 'pull1' : 'pull10';
+    setInert();
     lastPull = r.results;
     try { render(); } catch (err) { console.error(err); }
     const cap = $('capsule');
@@ -289,22 +303,28 @@
       $('r-line').textContent = x.isNew ? t('Joined your team.') : x.rankUp ? t('Rank up! {pet} is now rank {rank}: +1 to every stat. +{shards} shards.', { pet: g.name, rank: S.owned[x.id].rank, shards: x.shards }) : t('{pet} is at max rank: +{shards} shards.', { pet: g.name, shards: x.shards });
       $('r-skill').innerHTML = skillBox(x.id);
       $('r-set').hidden = x.id === S.partner;
+      // A new pet starts at its base stats: say so before it replaces a trained partner.
+      const lv = G.level(S.owned[x.id]), plv = G.level(S.owned[S.partner]);
+      if (x.id !== S.partner && lv < plv) $('r-line').textContent += ' ' + t('Lv {a} now, weaker than {pet} (Lv {b}) until it trains.', { a: lv, pet: G.look(S.partner).name, b: plv });
       play('g-rev', 'cheer', 12, { who: x.id, onEnd: () => idle('g-rev', x.id) });
     } else {
       $('r-one').hidden = true; $('r-ten').hidden = false;
       const fresh = res.filter(x => x.isNew).length, shards = res.reduce((s, x) => s + x.shards, 0);
       $('r-head').textContent = best === 3 ? t('★★★ pulled!') : t('10× summon');
-      $('r-grid').innerHTML = res.map((x, i) => `<div class="t${x.rarity}"><div class="mini" id="r10-${i}"></div>${x.isNew ? `<em>${t('NEW')}</em>` : x.rankUp ? `<em class="up">${t('RANK UP')}</em>` : '<em class="sh">+' + x.shards + '</em>'}</div>`).join('');
+      $('r-grid').innerHTML = res.map((x, i) => `<div class="t${x.rarity}"><div class="mini" id="r10-${i}"></div><span class="nm">${G.look(x.id).name}</span>${x.isNew ? `<em>${t('NEW')}</em>` : x.rankUp ? `<em class="up">${t('RANK UP')}</em>` : '<em class="sh">+' + x.shards + '</em>'}</div>`).join('');
       res.forEach((x, i) => still($('r10-' + i), x.id));
       $('r-sum').textContent = t(fresh === 1 ? '{n} new pet · +{s} shards' : '{n} new pets · +{s} shards', { n: fresh, s: shards });
       $('r-set').hidden = true;
     }
-    $('reveal').hidden = false;
+    $('reveal').hidden = false; setInert();
+    $('r-ok').focus({ preventScroll: true });
   }
   function closeReveal() {
     $('reveal').hidden = true; delete clips['g-rev'];
     $('capsule').classList.remove('shake', 'open'); $('glow').classList.remove('on');
-    busy = false;
+    busy = false; setInert();
+    const back = pullBtn && $(pullBtn);
+    if (back && !back.disabled) back.focus({ preventScroll: true });
   }
   $('r-ok').addEventListener('click', closeReveal);
   $('r-set').addEventListener('click', () => { if (lastPull && lastPull.length === 1) setPartner(lastPull[0].id); closeReveal(); });
@@ -630,7 +650,7 @@
   // While the arena or the scanner is open the screens behind can't be focused or clicked.
   // Worked out from both, so closing one never frees the background under the other.
   function setInert() {
-    const on = !$('arena').hidden || !$('scan').hidden || !$('gain').hidden || !$('away').hidden;
+    const on = busy || !$('arena').hidden || !$('scan').hidden || !$('gain').hidden || !$('away').hidden || !$('reveal').hidden;
     ['main', 'tabs'].forEach(id => { const el = id === 'tabs' ? document.querySelector('.tabs') : $(id); if (el) el.inert = on; });
   }
   $('a-quit').addEventListener('click', () => {
@@ -674,6 +694,7 @@
     return res;
   }
   function syncWorkout(level) { return takeWorkout(G.sampleWorkout(Math.random, level, Date.now())); }
+  const clock = sec => Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
 
   // ---- what a workout earned: energy, bonuses, and what it buys now ----
   const bolt16 = BOLT.replace('<svg', '<svg width="16" height="16" fill="#f5b400"');
@@ -700,7 +721,15 @@
     if (b.first) rows.push(`${t('First workout ever')}<b class="tk">${t('free summon!')}</b>`);
     if (b.week) rows.push(`${t('Weekly goal: {n} workout days', { n: G.WEEK_GOAL_DAYS })}<b class="tk">${t('free summon!')}</b>`);
     if (res.entry.sample) rows.push(`<small>${t('Test workout: energy only, no bonuses or records.')}</small>`);
-    else if (b.short) rows.push(`<small>${t('Workouts of {m}+ minutes with a heart rate also earn the daily bonus, count for the weekly goal and can set a record.', { m: G.BONUS_MIN })}</small>`);
+    else if (b.short) {
+      // Say exactly what was missing: the length, the effort, or both.
+      const miss = [];
+      if (b.sec < G.BONUS_MIN * 60) miss.push(t('{a} of {b}:00 long', { a: clock(b.sec), b: G.BONUS_MIN }));
+      if (b.effort < G.BONUS_EFFORT) miss.push(t('effort {a} of {b}', { a: b.effort, b: G.BONUS_EFFORT }));
+      rows.push(`${t('No bonus this time')}<b>${miss.join(' · ')}</b>`);
+      rows.push(`<small>${t('Workouts of {m}+ minutes with a heart rate also earn the daily bonus, count for the weekly goal and can set a record.', { m: G.BONUS_MIN })}</small>`);
+    }
+    if (res.challengeWaits) rows.push(`<small>${t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })}</small>`);
     $('g-total').textContent = '+' + (e + (b.energy || 0));
     $('g-list').innerHTML = rows.map(r => `<li>${r}</li>`).join('');
     // What it buys: drills now affordable and progress to the next summon.
@@ -828,6 +857,7 @@
     return true;
   }
   $('scan-cancel').addEventListener('click', closeScan);
+  $('scan-photo-btn').addEventListener('click', () => $('scan-photo').click());
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('scan').hidden) closeScan(); });
   $('scan-photo').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
@@ -888,7 +918,9 @@
     const best = LD.bestWindow(c.record.effortByMin);
     el.hidden = false;
     el.innerHTML = `<h2>${t('Challenge: {name}', { name: c.name })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
-      (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}${S.best.score ? ' ' + t('Your best so far: {p}.', { p: S.best.score }) : ''}</p>`
+      (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
+        ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })}` +
+        (S.best.score ? ' ' + (S.best.score > best.score ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
         : `<p class="note" style="margin-top:0">${t('No new workouts count now. A workout you started in time still counts when it syncs (within a day).')}</p>`) +
       `<div class="rec"><span>${t('Their best 10 min')}</span>${bars(best.mins)}<b>${best.score}</b></div>` +
       `<p class="note">${t('Effort per minute: zone 1 = 1 … zone 5 = 5, so 10 minutes in zone 3 scores 30.')}</p>` +
@@ -949,6 +981,7 @@
   // In range, or testing: "pretend I'm there", or the sample area shown before location is shared
   // (so the challenge can be tried without travelling; real leaders still need you to be there).
   function canGo(ld) { return LD.canChallenge(ld) || map.pretend || map.sample; }
+  let confirmLeader = { id: '', at: 0 };
   function tapLeader(ld) {
     if (ld.mine) { toast(t('You lead this area. Others must beat your record {s}', { s: ld.record.score })); return; }
     if (S.challenge && S.challenge.id === ld.id) { toast(t('Do a workout now to settle the challenge')); return; }
@@ -958,6 +991,13 @@
       return;
     }
     const replacing = !!S.challenge;
+    // Switching drops the open challenge, so it takes a second tap within a few seconds.
+    if (replacing && !(confirmLeader.id === ld.id && Date.now() - confirmLeader.at < 5000)) {
+      confirmLeader = { id: ld.id, at: Date.now() };
+      toast(t('You are already challenging {old}. Tap again to switch to {name}.', { old: S.challenge.name, name: ld.name }));
+      return;
+    }
+    confirmLeader = { id: '', at: 0 };
     const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample }));
     if (!r.ok) { if (!r.failed) toast(t('Get within {m} m of {name} to challenge', { m: LD.RANGE_M, name: ld.name })); return; }
     render();
@@ -969,17 +1009,27 @@
     const ld = b && map.list.find(x => x.id === b.dataset.leader);
     if (ld) tapLeader(ld);
   });
+  // One position watch at a time. If location fails or is turned off, it stops and the sample area returns.
+  let locWatch = null;
   $('loc-btn').addEventListener('click', () => {
     if (!navigator.geolocation) { toast(t('This browser can\'t share location')); return; }
+    if (locWatch !== null) return;
     $('loc-btn').disabled = true;
-    navigator.geolocation.watchPosition(p => {
+    locWatch = navigator.geolocation.watchPosition(p => {
       const first = !map.pos;
       map.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
       map.sample = false;
       $('loc-btn').textContent = t('Following you');
       leaderRows();
       if (first && map.leaflet) map.leaflet.setView([map.pos.lat, map.pos.lng], 15);
-    }, () => { $('loc-btn').disabled = false; toast(t('Location is off. Showing the sample area.')); }, { enableHighAccuracy: true, maximumAge: 10000 });
+    }, () => {
+      if (locWatch !== null) navigator.geolocation.clearWatch(locWatch);
+      locWatch = null; map.pos = null; map.sample = true;
+      const b = $('loc-btn'); b.disabled = false; b.textContent = t('Use my location');
+      leaderRows();
+      if (map.leaflet) map.leaflet.setView([SAMPLE.lat, SAMPLE.lng], 15);
+      toast(t('Location is off. Showing the sample area.'));
+    }, { enableHighAccuracy: true, maximumAge: 10000 });
   });
   $('here').addEventListener('change', e => { map.pretend = e.target.checked; leaderRows(); });
   // Leaflet needs a visible box to size itself; refresh when the Battle tab opens.

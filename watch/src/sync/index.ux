@@ -49,7 +49,10 @@ export default {
     try {
       device.getInfo({
         success: info => {
-          if (info && info.APILevel === undefined) { this.canQr = false; this.qr = 'no'; this.btnText = tr(this, 'sync.back', 'Back') } else this.qr = 'yes'
+          // Only a real API level of 2 or more confirms <qrcode>; anything else gets Back.
+          const lv = info && Number(info.APILevel)
+          if (lv >= 2) this.qr = 'yes'
+          else this.noQr()
         },
         // Couldn't confirm the watch can show QR codes: don't offer Scanned, only Back.
         fail: () => this.noQr()
@@ -96,7 +99,7 @@ export default {
       return
     }
     this.code = encodeWorkout(w)
-    const more = this.list.length > 1 ? `1/${this.list.length}  ` : ''
+    const more = this.again ? '' : tr(this, 'sync.left', '{n} to send').replace('{n}', this.list.length) + '  '
     const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
     this.info = more + (this.again ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
     this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : this.again ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')

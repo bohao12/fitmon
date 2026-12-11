@@ -254,7 +254,8 @@
     if (w.sample) entry.sample = true; // from the test button, not the watch
     S.feed.unshift(entry);
     if (S.feed.length > FEED_MAX) S.feed.length = FEED_MAX;
-    var sec = typeof w.sec === 'number' && isFinite(w.sec) ? w.sec : entry.min * 60;
+    // Exact seconds from the watch's QR; older shapes fall back to minutes, then to the minutes of effort kept.
+    var sec = typeof w.sec === 'number' && isFinite(w.sec) ? w.sec : entry.min ? entry.min * 60 : cleanEffort(w.effortByMin).length * 60;
     var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now) };
     // It settles the challenge only if it's real, started after Challenge was tapped, before the window
     // closed, not in the future, and carries minute-by-minute effort (older workouts without it don't count).
@@ -264,7 +265,11 @@
     if (c && now > windowEnd + LATE_SYNC_MS) { S.challenge = null; c = null; }
     var effort = mins.reduce(function (a, x) { return a + x; }, 0);
     // A test-tool sample only plays a practice duel: no reward, no area, and the challenge stays open.
-    if (c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS && effort > 0) out.duel = settleChallenge(S, mins, at, !!w.sample);
+    // A workout under 10 minutes can't fill a best-10-minute window, so it leaves the challenge open
+    // instead of using it up (a short walk to the leader shouldn't cost your attempt).
+    var fits = c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS && effort > 0;
+    if (fits && sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = true;
+    else if (fits) out.duel = settleChallenge(S, mins, at, !!w.sample);
     return out;
   }
 
@@ -292,6 +297,7 @@
     var b = { energy: 0, tickets: 0, first: false, daily: 0, week: false, weekDays: 0, pb: null };
     var effort = Leaders.bestWindow(mins).score;
     b.short = !entry.demo && !entry.sample && (sec < BONUS_MIN * 60 || effort < BONUS_EFFORT);
+    b.sec = sec; b.effort = effort; // so the receipt can say exactly what was missing
     if (entry.demo || entry.sample || b.short) { b.weekDays = weekDays(S, now); return b; }
     if (!S.bonus.first) { S.bonus.first = true; S.tickets += FIRST_WORKOUT_TICKETS; b.tickets += FIRST_WORKOUT_TICKETS; b.first = true; }
     // The daily bonus and weekly goal count workouts synced within BONUS_LATE_MS, so a pile of old

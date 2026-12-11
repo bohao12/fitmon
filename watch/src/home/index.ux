@@ -6,7 +6,7 @@
     <div class="row {{pending ? 'send' : ''}}" @click="sync">
       <image class="icon" src="/common/bolt.png" />
       <text class="big">{{unsynced}}</text>
-      <text class="small">{{pending ? L.toSend + ' ›' : L.toSend}}</text>
+      <text class="small">{{sendLine}}</text>
     </div>
     <div class="btn" @click="start">
       <text class="btn-text">{{L.start}}</text>
@@ -29,12 +29,14 @@ export default {
     pending: 0,
     any: 0,
     full: false,
+    sendLine: '',
     L: { name: 'Mochi', toSend: 'energy to send', start: 'Start', full: '' }
   },
   onInit() {
     this.L = {
       name: tr(this, 'pet.name', 'Mochi'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start'),
-      full: tr(this, 'home.full', 'Watch nearly full: send workouts')
+      full: tr(this, 'home.full', 'Watch nearly full: send workouts'),
+      toSendN: tr(this, 'home.toSendN', '· {n} waiting')
     }
   },
   onShow() {
@@ -46,6 +48,8 @@ export default {
       waiting.forEach(w => { if (!state.workouts.some(x => x.id === w.id)) e += Number(w.energy) || 0 })
       this.unsynced = Math.floor(e + 1e-6)
       this.pending = waiting.length
+      // The energy number alone can be 0 while a workout still waits, so say how many are waiting too.
+      this.sendLine = this.pending > 0 ? `${this.L.toSend} ${this.L.toSendN.replace('{n}', this.pending)} ›` : this.L.toSend
       this.any = state.workouts.length + unsavedWorkouts().length
       // The watch keeps up to 100 unsent workouts; warn well before the oldest would be dropped.
       this.full = pendingRoom(state) <= 20

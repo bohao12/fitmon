@@ -596,3 +596,13 @@ test('1d round 3: a test sample only plays a practice duel; the reward zone is f
   Game.addWorkout(T, workoutAt(t0, 15, 2), t0);
   assert.equal(typeof T.tz, 'number');
 });
+
+test('1d round 4: a workout under 10 minutes leaves the leader challenge open', () => {
+  const S = Game.newSave(), t0 = Date.now();
+  Game.startChallenge(S, Leaders.leadersNear(1.2966, 103.7764)[0], { here: true, now: t0 });
+  const r = Game.addWorkout(S, { id: 'qs', at: t0 + 1000, sec: 30, energy: 0.5, effortByMin: [1] }, t0 + 60000);
+  assert.equal(r.duel, null); assert.equal(r.challengeWaits, true); assert.ok(S.challenge);
+  assert.equal(S.leaders.losses, 0);
+  const r2 = Game.addWorkout(S, Object.assign(workoutAt(t0 + 2000, 12, 4, 'ql'), { sec: 720 }), t0 + 60000);
+  assert.ok(r2.duel); assert.equal(S.challenge, null);
+});
