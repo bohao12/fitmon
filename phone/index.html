@@ -226,6 +226,19 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .pin-crown svg{width:100%;height:100%;fill:#ffc531;stroke:#2a1d2b;stroke-width:1.5}
 .daily{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
 .daily small{display:block;color:var(--soft);font-size:13px}
+.goals{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;padding:4px 0 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.goals b{display:block;font-size:14px}.goals small{display:block;color:var(--soft);font-size:13px}
+.tools{margin-top:12px}.tools summary{font-size:13px}.tools .btn{margin-top:8px}
+.btn.ticket{background:var(--r3);color:#2a1d2b}
+.gainbox .gbig{font:800 40px/1 "M PLUS Rounded 1c",Nunito,sans-serif;margin:14px 0 6px;display:flex;justify-content:center;align-items:center;gap:6px}
+.gainbox .gbig svg{width:34px;height:34px;fill:#f5b400}
+.glist{list-style:none;margin:6px 16px;padding:0;text-align:left;font-size:14px}
+.glist li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.glist li:first-child{border-top:0}.glist b{white-space:nowrap;display:flex;align-items:center;gap:3px}
+.glist b.tk{color:#c98a00}.glist small{color:var(--soft);font-size:13px}
+.gnext{margin:8px 16px 2px;text-align:left}.gnext small{display:block;color:var(--soft);font-size:13px;margin-top:5px}
+.gp{height:10px;border-radius:6px;background:var(--line);overflow:hidden}.gp i{display:block;height:100%;background:var(--r3)}
+.gwatch{font-weight:800;color:var(--ink)!important;background:color-mix(in srgb,var(--mint) 22%,var(--card));border-radius:12px;padding:8px 10px}
 .dots{display:flex;gap:5px}
 .dots i{width:14px;height:14px;border-radius:50%;border:2px solid #f5b400}
 .dots i.on{background:#f5b400}
@@ -238,6 +251,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .reveal h3{font:800 30px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;margin:12px 0 2px;letter-spacing:-.02em}
 .reveal p{margin:4px 16px;font-size:15px;color:var(--soft)}
 .reveal .row2{padding:0 16px}
+#gain .row2{grid-template-columns:1fr}
+#g-week{font-size:13px}
 .grid10{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:12px}
 .grid10 div{position:relative;border-radius:12px;padding:2px;background:var(--line)}
 .grid10 .t2{background:color-mix(in srgb,var(--r2) 45%,var(--card))}
@@ -270,10 +285,13 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
       <div class="scene" id="scene-home"><span class="hint">Tap me</span><div class="girl" id="g-home" role="img" aria-label="Your partner"></div></div>
       <div class="card">
         <h2>From your watch <small>energy comes from heart-rate zones</small></h2>
+        <div class="goals" id="goals"></div>
         <ul class="feed" id="feed"></ul>
         <button class="btn" id="scan-btn"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zm2 2v3h3V5zm9-2h7v7h-7zm2 2v3h3V5zM3 14h7v7H3zm2 2v3h3v-3zm9-2h2v2h-2zm2 2h2v2h-2zm2-2h3v2h-3zm-4 4h2v3h-2zm4 0h3v3h-3z"/></svg>Scan watch QR</button>
-        <button class="btn ghost small wide" id="sync">Add a sample workout (test)</button>
         <p class="note">After a workout, tap “To phone” on the watch, then scan its code here.</p>
+        <details class="tools"><summary>Test tools (no watch)</summary>
+          <button class="btn ghost small wide" id="sync">Add a sample workout (test)</button>
+          <p class="note">Sample workouts pay real energy so the game can be tried without a watch. They're marked “test”.</p></details>
       </div>
       <div class="card"><h2>Stats <small id="power"></small></h2><div id="stats-home"></div></div>
     </section>
@@ -380,6 +398,28 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
       <p id="scan-msg" aria-live="polite"></p>
       <div class="row2"><button class="btn ghost" id="scan-cancel">Cancel</button><label class="btn" for="scan-photo">Use a photo</label></div>
       <input type="file" accept="image/*" id="scan-photo" hidden>
+    </div>
+  </div>
+
+  <!-- another tab took over -->
+  <div class="overlay" id="away" hidden>
+    <div class="reveal" role="dialog" aria-labelledby="away-head">
+      <div class="head" id="away-head">FitMon is open in another tab</div>
+      <p>Only one tab can play at a time, so your progress is never overwritten.</p>
+      <div class="row2" style="grid-template-columns:1fr;margin-top:12px"><button class="btn" id="away-btn">Play here</button></div>
+    </div>
+  </div>
+
+  <!-- what a synced workout earned -->
+  <div class="overlay" id="gain" hidden>
+    <div class="reveal gainbox" role="dialog" aria-labelledby="g-head">
+      <div class="head" id="g-head" style="background:var(--r3)">Workout saved</div>
+      <div class="gbig"><svg viewBox="0 0 24 24"><path d="M13.5 1.5 4 13.5h7L9.5 22.5 20 9.5h-7z"/></svg><span id="g-total">+0</span></div>
+      <ul class="glist" id="g-list"></ul>
+      <div class="gnext" id="g-next"></div>
+      <p id="g-week"></p>
+      <p class="gwatch" id="g-watch">Saved on your phone. Now tap “Scanned” on your watch.</p>
+      <div class="row2"><button class="btn" id="g-ok">Nice!</button></div>
     </div>
   </div>
 

@@ -9,7 +9,7 @@
     </div>
     <text class="small note">{{note}}</text>
     <div class="row btns">
-      <div class="btn half ghost" @click="done">
+      <div class="btn half ghost" @click="left">
         <text class="btn-text ghost-text">{{doneText}}</text>
       </div>
       <div class="btn half" if="{{id}}" @click="send">
@@ -22,7 +22,7 @@
 <script>
 import router from '@system.router'
 import vibrator from '@system.vibrator'
-import { FRAME_COUNT } from '../common/game.js'
+import { FRAME_COUNT, saveWorkout, unsavedWorkouts, whole } from '../common/game.js'
 import { tr } from '../common/text.js'
 
 let animTimer = null
@@ -43,17 +43,26 @@ export default {
     avgText: 'avg',
     doneText: 'Done',
     sendText: 'To phone',
-    note: ''
+    note: '',
+    retrying: false
   },
   onReady() {
     this.title = tr(this, 'summary.title', 'Great job!')
     this.avgText = tr(this, 'summary.avg', 'avg')
     this.doneText = tr(this, 'summary.done', 'Done')
     this.sendText = tr(this, 'summary.send', 'To phone')
-    if (Number(this.saved) !== 1) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
+    this.retrying = false
+    this.showNote()
+    vibrator.vibrate({ mode: 'long' })
+  },
+  // Not saved: say so and offer Save again (the workout is still in memory and can go to the phone).
+  showNote() {
+    const ok = Number(this.saved) === 1
+    // Saved: [Done] [To phone]. Not saved: [Save again] [To phone] (swipe back still leaves).
+    this.doneText = ok ? tr(this, 'summary.done', 'Done') : tr(this, 'summary.retry', 'Save again')
+    if (!ok) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
     else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
     else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy waiting for your phone')}`
-    vibrator.vibrate({ mode: 'long' })
   },
   onShow() {
     // Cheer, pause a moment, cheer again.
@@ -77,7 +86,19 @@ export default {
   done() {
     router.back()
   },
-  // Show this workout as a QR code for the phone. Back from there returns here.
+  left() {
+    if (Number(this.saved) === 1) { this.done(); return }
+    if (this.retrying) return
+    const w = unsavedWorkouts().filter(x => x.id === this.id)[0]
+    if (!w) { this.saved = 1; this.showNote(); return } // already written by a later save, or sent
+    this.retrying = true
+    saveWorkout(w).then(res => {
+      this.retrying = false
+      if (res.ok) { this.saved = 1; this.unsynced = whole(res.state.unsynced) }
+      this.showNote()
+    })
+  },
+  // Show this workout as a QR code for the phone (saved or not). Back from there returns here.
   send() {
     router.push({ uri: 'sync', params: { id: this.id } })
   }

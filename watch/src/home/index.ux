@@ -1,6 +1,7 @@
 <template>
   <div class="page">
-    <text class="name">{{L.name}}</text>
+    <text class="name" if="{{!full}}">{{L.name}}</text>
+    <text class="small warn" if="{{full}}" @click="sync">{{L.full}}</text>
     <image class="pet" src="{{frame}}" @click="poke" />
     <div class="row {{pending ? 'send' : ''}}" @click="sync">
       <image class="icon" src="/common/bolt.png" />
@@ -15,7 +16,7 @@
 
 <script>
 import router from '@system.router'
-import { FRAME_COUNT, loadState, pendingWorkouts } from '../common/game.js'
+import { FRAME_COUNT, loadState, waitingList, pendingRoom, unsavedWorkouts } from '../common/game.js'
 import { tr } from '../common/text.js'
 
 let animTimer = null
@@ -27,17 +28,27 @@ export default {
     unsynced: 0,
     pending: 0,
     any: 0,
-    L: { name: 'Mochi', toSend: 'energy to send', start: 'Start' }
+    full: false,
+    L: { name: 'Mochi', toSend: 'energy to send', start: 'Start', full: '' }
   },
   onInit() {
-    this.L = { name: tr(this, 'pet.name', 'Mochi'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start') }
+    this.L = {
+      name: tr(this, 'pet.name', 'Mochi'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start'),
+      full: tr(this, 'home.full', 'Watch nearly full: send workouts')
+    }
   },
   onShow() {
     leaving = false
     loadState().then(state => {
-      this.unsynced = Math.floor(state.unsynced + 1e-6)
-      this.pending = pendingWorkouts(state).length
-      this.any = state.workouts.length
+      // Workouts the watch couldn't save yet are still waiting too (kept in memory until a save works).
+      const waiting = waitingList(state)
+      let e = state.unsynced
+      waiting.forEach(w => { if (!state.workouts.some(x => x.id === w.id)) e += Number(w.energy) || 0 })
+      this.unsynced = Math.floor(e + 1e-6)
+      this.pending = waiting.length
+      this.any = state.workouts.length + unsavedWorkouts().length
+      // The watch keeps up to 100 unsent workouts; warn well before the oldest would be dropped.
+      this.full = pendingRoom(state) <= 20
     })
     this.play('idle', 8)
   },
@@ -93,6 +104,10 @@ export default {
 .pet {
   width: 200px;
   height: 200px;
+}
+.warn {
+  color: #ff5c7a;
+  font-weight: bold;
 }
 .send {
   background-color: #ffe1ea;

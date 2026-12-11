@@ -31,8 +31,9 @@
     { id: 'b6', pet: 'luna', stats: { sta: 17, pow: 16, spd: 16 } }
   ];
 
-  // One-time energy for beating a bot the first time. Small on purpose: energy should come from exercise.
-  var FIRST_WIN_ENERGY = [10, 15, 20, 25, 30, 50];
+  // One-time energy for beating a bot the first time: about one drill each, so a win visibly pays for training.
+  // Still small next to exercise, which stays the main source of energy.
+  var FIRST_WIN_ENERGY = [25, 30, 35, 40, 50, 80];
 
   // Every balance number lives here so tests and tuning scripts can read (or tweak) them.
   var TUNE = {

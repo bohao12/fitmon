@@ -7,7 +7,7 @@
     <text class="small empty" if="{{code && !canQr}}">{{oldText}}</text>
     <text class="big empty" if="{{!code}}">{{emptyText}}</text>
     <text class="small info">{{info}}</text>
-    <div class="btn" @click="sent">
+    <div class="btn {{qr === 'checking' ? 'wait' : ''}}" @click="sent">
       <text class="btn-text">{{btnText}}</text>
     </div>
   </div>
@@ -17,7 +17,7 @@
 import router from '@system.router'
 import brightness from '@system.brightness'
 import device from '@system.device'
-import { loadState, saveSynced, pendingWorkouts, encodeWorkout, clock, whole } from '../common/game.js'
+import { loadState, saveSynced, waitingList, unsavedWorkouts, encodeWorkout, clock, whole } from '../common/game.js'
 import { tr } from '../common/text.js'
 
 // Shows waiting workouts one at a time as QR codes for the phone app to scan.
@@ -36,6 +36,7 @@ export default {
     busy: false,
     again: false,
     canQr: true,
+    qr: 'checking', // 'checking' until the watch says it can show QR codes; Scanned does nothing before that
     oldText: 'This watch can\'t show QR codes. Update the watch system.',
     gone: false
   },
@@ -46,18 +47,30 @@ export default {
     this.oldText = tr(this, 'sync.old', 'This watch can\'t show QR codes. Update the watch system.')
     // <qrcode> arrived in API level 2, the same level that added APILevel to getInfo().
     try {
-      device.getInfo({ success: info => { if (info && info.APILevel === undefined) this.canQr = false } })
-    } catch (e) { /* keep showing the code */ }
+      device.getInfo({
+        success: info => {
+          if (info && info.APILevel === undefined) { this.canQr = false; this.qr = 'no'; this.btnText = tr(this, 'sync.back', 'Back') } else this.qr = 'yes'
+        },
+        // Couldn't confirm the watch can show QR codes: don't offer Scanned, only Back.
+        fail: () => this.noQr()
+      })
+    } catch (e) { this.noQr() }
+  },
+  noQr() {
+    this.canQr = false
+    this.qr = 'no'
+    this.btnText = tr(this, 'sync.back', 'Back')
   },
   onShow() {
     this.gone = false
     // The code has to stay readable while the phone focuses.
     try { brightness.setKeepScreenOn({ keepScreenOn: true }) } catch (e) { /* ignore */ }
     loadState().then(state => {
-      const list = pendingWorkouts(state)
+      const list = waitingList(state)
       const want = String(this.id || '')
       if (want) {
-        const own = state.workouts.filter(w => w.id === want)[0]
+        // A workout the watch couldn't save is still in memory and can be sent all the same.
+        const own = state.workouts.filter(w => w.id === want)[0] || unsavedWorkouts().filter(w => w.id === want)[0]
         const rest = list.filter(w => w.id !== want)
         this.list = own ? [own].concat(rest) : list
       } else this.list = list
@@ -87,12 +100,15 @@ export default {
     const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
     this.info = more + (this.again ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
     this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : this.again ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
+    // No code on screen (old watch system): there is nothing to scan, so the button only goes back.
+    if (!this.canQr) this.btnText = tr(this, 'sync.back', 'Back')
   },
   // The player says the phone has it: mark it sent on the watch, then show the next one or leave.
   sent() {
     if (this.busy) return
     const w = this.list[0]
-    if (!w || this.again) { router.back(); return }
+    if (!w || this.again || !this.canQr) { router.back(); return }
+    if (this.qr === 'checking') return
     this.busy = true
     saveSynced(w.id).then(res => {
       this.busy = false
@@ -132,6 +148,9 @@ export default {
 .empty {
   margin-top: 40px;
   margin-bottom: 40px;
+}
+.wait {
+  opacity: 0.5;
 }
 .info {
   margin-top: 6px;

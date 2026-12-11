@@ -133,16 +133,18 @@
   function canChallenge(L) { return !!L && L.distanceM <= RANGE_M; }
 
   // ---- comparing workouts ----------------------------------------------------------------------
+  // Effort is kept to the hundredth (that's what the watch's QR code carries), and the score is summed
+  // in whole hundredths, so 30.04 beats 30.00 and the comparison never rounds a win into a loss.
   function bestWindow(effortByMin) {
-    var m = Array.isArray(effortByMin) ? effortByMin.map(function (x) { x = Number(x); return isFinite(x) && x > 0 ? Math.min(5, x) : 0; }) : [];
-    while (m.length < WINDOW_MIN) m.push(0);
+    var c = Array.isArray(effortByMin) ? effortByMin.map(function (x) { x = Number(x); return isFinite(x) && x > 0 ? Math.round(Math.min(5, x) * 100) : 0; }) : [];
+    while (c.length < WINDOW_MIN) c.push(0);
     var best = -1, start = 0, sum = 0, i;
-    for (i = 0; i < m.length; i++) {
-      sum += m[i];
-      if (i >= WINDOW_MIN) sum -= m[i - WINDOW_MIN];
-      if (i >= WINDOW_MIN - 1 && sum > best + 1e-9) { best = sum; start = i - WINDOW_MIN + 1; }
+    for (i = 0; i < c.length; i++) {
+      sum += c[i];
+      if (i >= WINDOW_MIN) sum -= c[i - WINDOW_MIN];
+      if (i >= WINDOW_MIN - 1 && sum > best) { best = sum; start = i - WINDOW_MIN + 1; }
     }
-    return { score: Math.round(best * 10) / 10, start: start, mins: m.slice(start, start + WINDOW_MIN) };
+    return { score: best / 100, start: start, mins: c.slice(start, start + WINDOW_MIN).map(function (x) { return x / 100; }) };
   }
 
   /*

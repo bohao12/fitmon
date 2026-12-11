@@ -19,6 +19,20 @@
   var VERSION = 2;
   var STATS = ['sta', 'pow', 'spd'];
   var FEED_MAX = 20;
+  var STAT_MAX = 999;  // the save format's limit; training and rank-ups stop here
+  var AREAS_MAX = 5000;
+
+  // Rewards for exercising (iteration 1d). A workout counts for these when it's real (not a demo)
+  // and at least BONUS_MIN minutes long.
+  var BONUS_MIN = 10;
+  var BONUS_EFFORT = 10;  // ... with at least this much effort in its best 10 minutes (10 minutes of warm-up),
+                          // so time on the clock without a heart rate earns nothing
+  var FIRST_WORKOUT_TICKETS = 1; // your first real workout: a free summon
+  var DAILY_WORKOUT_BONUS = 10;  // the first real workout each day: extra energy
+  var WEEK_GOAL_DAYS = 3;        // workout days in a week (Monday to Sunday) ...
+  var WEEK_GOAL_TICKETS = 1;     // ... earn a free summon
+  var PB_BONUS = 10;             // beating your own best 10 minutes
+  var BONUS_LATE_MS = 2 * 864e5; // daily and weekly rewards: the workout must be synced within 2 days
 
   function look(id) { return ROSTER.filter(function (p) { return p.id === id; })[0] || null; }
   function int(v, lo, hi, dflt) {
@@ -41,7 +55,13 @@
       areas: {},        // areas you lead: areaId -> { at, score, effortByMin, from }
       challenge: null,  // an open leader challenge waiting for your next workout
       daily: { day: '', done: 0, streak: 0, last: '' }, // daily training
-      seen: []          // ids of synced workouts, so a retried sync never pays twice
+      seen: [],         // { id, at } of synced workouts, newest first, so a retried sync never pays twice
+      seenFloor: 0,     // workouts that started at or before this were forgotten from `seen`: they can't pay again
+      seenOld: [],      // ids saved before 1d had no start time, so they are kept for good instead
+      tz: null,         // minutes east of UTC fixed at the first reward, so reward days never move with the phone's time zone
+      tickets: 0,       // free summons
+      bonus: { first: false, days: [], weeks: [] }, // days that got the daily workout bonus, weeks whose goal paid
+      best: { score: 0, at: 0 } // your best 10 minutes of effort so far
     };
   }
 
@@ -58,7 +78,7 @@
         if (!Object.prototype.hasOwnProperty.call(raw.owned, id) || !look(id) || !o || typeof o !== 'object') return;
         var b = Gacha.baseStats(id);
         owned[id] = {
-          sta: int(o.sta, 1, 999, b.sta), pow: int(o.pow, 1, 999, b.pow), spd: int(o.spd, 1, 999, b.spd),
+          sta: int(o.sta, 1, STAT_MAX, b.sta), pow: int(o.pow, 1, STAT_MAX, b.pow), spd: int(o.spd, 1, STAT_MAX, b.spd),
           rank: int(o.rank, 1, Gacha.MAX_RANK, 1)
         };
       });
@@ -71,6 +91,7 @@
         var f = { t: String(w.t || ''), kind: String(w.kind || 'Workout'), min: int(w.min, 0, 1440, 0), hr: int(w.hr, 0, 250, 0), e: int(w.e, 0, 1e5, 0) };
         if (w.at) f.at = int(w.at, 0, 9e15, 0);
         if (w.demo) f.demo = true;
+        if (w.sample) f.sample = true;
         if (w.leader) f.leader = true;
         return f;
       });
@@ -82,11 +103,12 @@
         .map(function (h) { return { id: h.id, rarity: look(h.id).rarity, isNew: h.isNew === true }; }) : []
     };
     var bt = raw.battle || {};
-    s.battle = { cleared: int(bt.cleared, 0, Battle.BOTS.length, 0), wins: int(bt.wins, 0, 1e7, 0), losses: int(bt.losses, 0, 1e7, 0) };
+    s.battle = { cleared: int(bt.cleared, 0, Battle.BOTS.length, 0), wins: int(bt.wins, 0, 1e7, 0), losses: int(bt.losses, 0, 1e7, 0), active: null };
+    if (bt.active && typeof bt.active === 'object') s.battle.active = { bot: int(bt.active.bot, 0, Battle.BOTS.length - 1, 0), at: int(bt.active.at, 0, 9e15, 0), id: int(bt.active.id, 0, 9e18, 0) };
     var ld = raw.leaders || {};
     s.leaders = { wins: int(ld.wins, 0, 1e7, 0), losses: int(ld.losses, 0, 1e7, 0) };
     if (raw.areas && typeof raw.areas === 'object') {
-      Object.keys(raw.areas).slice(0, 500).forEach(function (id) {
+      Object.keys(raw.areas).slice(0, AREAS_MAX).forEach(function (id) {
         var a = raw.areas[id];
         if (AREA_ID.test(id) && a && typeof a === 'object') s.areas[id] = cleanRecord(a);
       });
@@ -100,7 +122,20 @@
         reward: int(c.reward, 0, 1000, 0), since: since, record: cleanRecord(c.record && typeof c.record === 'object' ? c.record : {})
       };
     }
-    if (Array.isArray(raw.seen)) s.seen = raw.seen.filter(function (x) { return typeof x === 'string'; }).slice(0, SEEN_MAX);
+    // Older saves kept plain id strings with no start time: those move to seenOld and stay for good.
+    if (Array.isArray(raw.seenOld)) s.seenOld = raw.seenOld.filter(function (x) { return typeof x === 'string'; }).slice(0, SEEN_MAX);
+    if (Array.isArray(raw.seen)) raw.seen.slice(0, SEEN_MAX).forEach(function (x) {
+      if (typeof x === 'string') { if (s.seenOld.indexOf(x) < 0) s.seenOld.push(x); }
+      else if (x && typeof x === 'object' && typeof x.id === 'string') s.seen.push({ id: x.id, at: int(x.at, 0, 9e15, 0) });
+    });
+    s.seenFloor = int(raw.seenFloor, 0, 9e15, 0);
+    s.tz = raw.tz == null ? null : int(raw.tz, -900, 900, null);
+    s.tickets = int(raw.tickets, 0, 1e4, 0);
+    var bn = raw.bonus || {};
+    var keys = function (a, n) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }).slice(0, n) : []; };
+    s.bonus = { first: bn.first === true, days: keys(bn.days, 21), weeks: keys(bn.weeks, 8) };
+    var be = raw.best || {};
+    s.best = { score: typeof be.score === 'number' && be.score >= 0 && be.score <= 50 ? be.score : 0, at: int(be.at, 0, 9e15, 0) };
     var d = raw.daily || {};
     s.daily = { day: typeof d.day === 'string' ? d.day : '', done: int(d.done, 0, 1e6, 0), streak: int(d.streak, 0, 1e6, 0), last: typeof d.last === 'string' ? d.last : '' };
     return s;
@@ -134,13 +169,20 @@
   function yesterdayOf(now) { var d = now ? new Date(now) : new Date(); d.setDate(d.getDate() - 1); return Leaders.dayKey(d); }
   function dailyLeft(S, now) { dailyState(S, now); return Math.max(0, DAILY_BONUS - S.daily.done); }
 
+  // The streak to show: it's still alive if you last trained today or yesterday.
+  function streakNow(S, now) {
+    var today = Leaders.dayKey(now ? new Date(now) : new Date());
+    return S.daily.last === today || S.daily.last === yesterdayOf(now) ? S.daily.streak : 0;
+  }
+
   function train(S, stat, now) {
     if (STATS.indexOf(stat) < 0) return { ok: false, reason: 'stat' };
     var pet = S.partner, st = S.owned[pet];
+    if (st[stat] >= STAT_MAX) return { ok: false, reason: 'max' };
     var cost = trainCost(st[stat]);
     if (S.energy < cost) return { ok: false, reason: 'energy', need: cost - S.energy };
     var today = dailyState(S, now);
-    var gain = S.daily.done < DAILY_BONUS ? 2 : 1;
+    var gain = Math.min(STAT_MAX - st[stat], S.daily.done < DAILY_BONUS ? 2 : 1);
     S.energy -= cost;
     st[stat] += gain;
     S.daily.done++;
@@ -152,15 +194,25 @@
   }
 
   // ---- summons ------------------------------------------------------------------------------
+  // A single summon uses a free ticket first, when you have one.
   function summon(S, count, rng) {
     var cost = Gacha.COST[count];
     if (!cost) return { ok: false, reason: 'count' };
+    var ticket = count === 1 && S.tickets > 0;
+    if (ticket) cost = 0;
     if (S.energy < cost) return { ok: false, reason: 'energy', need: cost - S.energy };
     S.energy -= cost;
-    return { ok: true, cost: cost, results: Gacha.summon(S, ROSTER, count, rng || Math.random) };
+    if (ticket) S.tickets--;
+    var results = Gacha.summon(S, ROSTER, count, rng || Math.random);
+    capStats(S);
+    return { ok: true, cost: cost, ticket: ticket, results: results };
   }
 
-  function shopBuy(S, id) { return Gacha.shopBuy(S, ROSTER, id); }
+  function shopBuy(S, id) { var r = Gacha.shopBuy(S, ROSTER, id); capStats(S); return r; }
+  // Rank-ups add +1 to every stat; never past what a save can hold.
+  function capStats(S) {
+    Object.keys(S.owned).forEach(function (id) { STATS.forEach(function (k) { if (S.owned[id][k] > STAT_MAX) S.owned[id][k] = STAT_MAX; }); });
+  }
 
   function setPartner(S, id) {
     if (!S.owned[id]) return false;
@@ -171,7 +223,7 @@
   // ---- workouts (sample data until the server sync exists) ------------------------------------
   // A workout from the watch: { at, kind, min, hr, e, effortByMin }. If a leader challenge is open and
   // this workout was done after it started, it settles the challenge too.
-  var SEEN_MAX = 1000; // ~15 KB of ids: a workout can't be scanned twice for years of normal use
+  var SEEN_MAX = 1000; // ~40 KB; older ids are forgotten but seenFloor still refuses them
   var LATE_SYNC_MS = 24 * 3600000; // a workout started in time may sync up to a day later
   var FUTURE_MS = 10 * 60000; // watch and phone clocks may differ a little
   function addWorkout(S, w, now) {
@@ -179,8 +231,14 @@
     var id = typeof w.id === 'string' && w.id ? w.id : '';
     var at = int(w.at, 0, 9e15, 0), demo = !!w.demo;
     if (at > now + FUTURE_MS) return { entry: null, duel: null, future: true };
-    if (id && S.seen.indexOf(id) >= 0) return { entry: null, duel: null, duplicate: true };
-    if (id) { S.seen.unshift(id); if (S.seen.length > SEEN_MAX) S.seen.length = SEEN_MAX; }
+    if (id && (S.seen.some(function (x) { return x.id === id; }) || S.seenOld.indexOf(id) >= 0)) return { entry: null, duel: null, duplicate: true };
+    // Older than every workout this phone still remembers: it may or may not have been added before, so it
+    // can't be added now. This is not a confirmed duplicate, so the scanner must not say "tap Scanned".
+    if (id && at && at <= S.seenFloor) return { entry: null, duel: null, tooOld: true };
+    if (id) {
+      S.seen.unshift({ id: id, at: at });
+      while (S.seen.length > SEEN_MAX) S.seenFloor = Math.max(S.seenFloor, S.seen.pop().at);
+    }
     // A demo workout (fake heart rate) never pays. Watch workouts carry exact energy (w.energy, e.g. 12.75):
     // whole points go to the wallet and the rest waits in S.carry, so nothing is lost or made up.
     var e;
@@ -193,9 +251,11 @@
     S.energy += e;
     var entry = { t: w.t || '', kind: w.kind || 'Run', min: int(w.min, 0, 1440, 0), hr: int(w.hr, 0, 250, 0), e: e, at: at || now };
     if (demo) entry.demo = true;
+    if (w.sample) entry.sample = true; // from the test button, not the watch
     S.feed.unshift(entry);
     if (S.feed.length > FEED_MAX) S.feed.length = FEED_MAX;
-    var out = { entry: S.feed[0], duel: null, demo: demo };
+    var sec = typeof w.sec === 'number' && isFinite(w.sec) ? w.sec : entry.min * 60;
+    var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now) };
     // It settles the challenge only if it's real, started after Challenge was tapped, before the window
     // closed, not in the future, and carries minute-by-minute effort (older workouts without it don't count).
     // A workout with no effort at all (resting heart rate) doesn't use up the challenge either.
@@ -203,8 +263,62 @@
     var windowEnd = c ? c.since + Leaders.CHALLENGE_HOURS * 3600000 : 0;
     if (c && now > windowEnd + LATE_SYNC_MS) { S.challenge = null; c = null; }
     var effort = mins.reduce(function (a, x) { return a + x; }, 0);
-    if (c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS && effort > 0) out.duel = settleChallenge(S, mins, at);
+    // A test-tool sample only plays a practice duel: no reward, no area, and the challenge stays open.
+    if (c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS && effort > 0) out.duel = settleChallenge(S, mins, at, !!w.sample);
     return out;
+  }
+
+  // Reward days use one time zone per save (the phone's zone at the first reward), so travelling or
+  // changing the phone's zone can't turn one moment into two different reward days.
+  // Until the first reward, screens use the phone's current zone without fixing it in the save.
+  function rewardTz(S) { return S.tz == null ? -new Date().getTimezoneOffset() : S.tz; }
+  function zoned(at, tz) { var d = new Date(at + tz * 60000); return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), wd: d.getUTCDay() }; }
+  function rewardDay(at, tz) { var z = zoned(at, tz); return z.y + '-' + (z.m + 1) + '-' + z.d; }
+  // Monday of the week, as a day key: the weekly goal resets every Monday.
+  function rewardWeek(at, tz) { var z = zoned(at, tz); return rewardDay(Date.UTC(z.y, z.m, z.d - (z.wd + 6) % 7) - tz * 60000, tz); }
+  function dayStart(k, tz) { var p = String(k).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]) - tz * 60000; }
+  function weekKey(S, at) { return rewardWeek(at || Date.now(), rewardTz(S)); }
+  function weekDays(S, now) {
+    var tz = rewardTz(S), wk = rewardWeek(now || Date.now(), tz);
+    return S.bonus.days.filter(function (k) { return rewardWeek(dayStart(k, tz), tz) === wk; }).length;
+  }
+  function rewardToday(S, now) { return rewardDay(now || Date.now(), rewardTz(S)); }
+
+  // The rewards a real workout earns on top of its energy: the first-ever workout's free summon, the
+  // first workout of each day, the weekly goal, and beating your own best 10 minutes.
+  // Days and weeks follow when the workout was done, so a late sync still counts for its own day.
+  // Test-tool sample workouts pay their energy but no rewards, so they can't farm tickets or set records.
+  function workoutBonus(S, entry, mins, sec, now) {
+    var b = { energy: 0, tickets: 0, first: false, daily: 0, week: false, weekDays: 0, pb: null };
+    var effort = Leaders.bestWindow(mins).score;
+    b.short = !entry.demo && !entry.sample && (sec < BONUS_MIN * 60 || effort < BONUS_EFFORT);
+    if (entry.demo || entry.sample || b.short) { b.weekDays = weekDays(S, now); return b; }
+    if (!S.bonus.first) { S.bonus.first = true; S.tickets += FIRST_WORKOUT_TICKETS; b.tickets += FIRST_WORKOUT_TICKETS; b.first = true; }
+    // The daily bonus and weekly goal count workouts synced within BONUS_LATE_MS, so a pile of old
+    // workouts can't be cashed in for days and weeks that are long gone.
+    if (S.tz == null) S.tz = -new Date().getTimezoneOffset(); // the first reward fixes the save's zone
+    var tz = S.tz, day = rewardDay(entry.at, tz);
+    if (now - entry.at <= BONUS_LATE_MS && S.bonus.days.indexOf(day) < 0) {
+      S.bonus.days.unshift(day);
+      if (S.bonus.days.length > 21) S.bonus.days.length = 21;
+      S.energy += DAILY_WORKOUT_BONUS; b.energy += DAILY_WORKOUT_BONUS; b.daily = DAILY_WORKOUT_BONUS;
+      var wk = rewardWeek(entry.at, tz), n = weekDays(S, entry.at);
+      if (n >= WEEK_GOAL_DAYS && S.bonus.weeks.indexOf(wk) < 0) {
+        S.bonus.weeks.unshift(wk);
+        if (S.bonus.weeks.length > 8) S.bonus.weeks.length = 8;
+        S.tickets += WEEK_GOAL_TICKETS; b.tickets += WEEK_GOAL_TICKETS; b.week = true;
+      }
+    }
+    b.weekDays = weekDays(S, now);
+    var score = effort;
+    if (score > S.best.score) {
+      var old = S.best.score;
+      S.best = { score: score, at: entry.at };
+      var pay = old > 0 ? PB_BONUS : 0;
+      S.energy += pay; b.energy += pay;
+      b.pb = { old: old, score: score, bonus: pay };
+    }
+    return b;
   }
 
   // Effort per minute for each zone is EFFORT_PER_MIN; energy per minute matches the watch rules.
@@ -220,7 +334,7 @@
     }
     var hr = Math.round(198 * (0.45 + level * 0.09));
     var at = now || Date.now();
-    return { id: 'w' + at.toString(36) + Math.floor(rng() * 1e9).toString(36), at: at, kind: rng() < 0.7 ? 'Run' : 'Gym', min: min, hr: hr, e: Math.round(energy), effortByMin: mins };
+    return { id: 'w' + at.toString(36) + Math.floor(rng() * 1e9).toString(36), at: at, kind: rng() < 0.7 ? 'Run' : 'Gym', min: min, hr: hr, e: Math.round(energy), effortByMin: mins, sample: true };
   }
 
   // ---- area leaders --------------------------------------------------------------------------
@@ -254,9 +368,10 @@
   }
   function cancelChallenge(S) { S.challenge = null; }
 
-  function settleChallenge(S, myEffort, at) {
+  function settleChallenge(S, myEffort, at, practice) {
     var c = S.challenge;
     var d = Leaders.duel(myEffort, c.record.effortByMin);
+    if (practice) return { won: d.won, mine: d.mine, theirs: d.theirs, events: d.events, reward: 0, leader: c, practice: true };
     var reward = 0;
     if (d.won) {
       S.leaders.wins++;
@@ -275,14 +390,30 @@
 
   // Semi-auto: startBotFight gives a live battle (battle.js) that the screen steps through, with the
   // player firing the skill; finishBotFight records the result. Leaving mid-fight counts as a loss.
+  // The fight is marked as running in the save, so closing the page mid-fight still counts as a loss
+  // (settled by abandonedFight the next time the app opens).
   function startBotFight(S, i, seed) {
     if (!botUnlocked(S, i)) return { ok: false, reason: 'locked' };
     var me = fighterSpec(S.partner, S.owned[S.partner]);
     var battle = Battle.createBattle(me, botSpec(i), seed == null ? Date.now() : seed, { manual: true });
-    return { ok: true, battle: battle, me: me, bot: botSpec(i) };
+    // A fight id: only the fight that is still marked as running can record a result.
+    var fid = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    S.battle.active = { bot: i, at: Date.now(), id: fid };
+    return { ok: true, battle: battle, me: me, bot: botSpec(i), id: fid };
   }
-  function finishBotFight(S, i, won) {
+  function abandonedFight(S) {
+    var a = S.battle.active;
+    if (!a) return false;
+    S.battle.active = null;
+    S.battle.losses++;
+    return true;
+  }
+  // fid: the id startBotFight gave. If that fight was already settled (left, or counted as abandoned by
+  // another tab), this one records nothing, so one fight never gives both a win and a loss.
+  function finishBotFight(S, i, won, fid) {
     if (!botUnlocked(S, i)) return { ok: false, reason: 'locked' };
+    if (fid != null && !(S.battle.active && S.battle.active.id === fid)) return { ok: false, reason: 'settled' };
+    S.battle.active = null;
     var firstWin = !!won && i === S.battle.cleared, reward = 0;
     if (won) S.battle.wins++; else S.battle.losses++;
     if (firstWin) {
@@ -307,11 +438,13 @@
 
   var api = {
     VERSION: VERSION, STATS: STATS, ROSTER: ROSTER,
-    DAILY_BONUS: DAILY_BONUS,
+    DAILY_BONUS: DAILY_BONUS, STAT_MAX: STAT_MAX, BONUS_MIN: BONUS_MIN, DAILY_WORKOUT_BONUS: DAILY_WORKOUT_BONUS,
+    WEEK_GOAL_DAYS: WEEK_GOAL_DAYS, PB_BONUS: PB_BONUS, FIRST_WORKOUT_TICKETS: FIRST_WORKOUT_TICKETS, SEEN_MAX: SEEN_MAX, BONUS_EFFORT: BONUS_EFFORT,
+    rewardToday: rewardToday,
     look: look, newSave: newSave, sanitize: sanitize, level: level, trainCost: trainCost,
-    train: train, dailyLeft: dailyLeft, summon: summon, shopBuy: shopBuy, setPartner: setPartner,
-    addWorkout: addWorkout, sampleWorkout: sampleWorkout,
-    botSpec: botSpec, botUnlocked: botUnlocked, startBotFight: startBotFight, finishBotFight: finishBotFight,
+    train: train, dailyLeft: dailyLeft, streakNow: streakNow, summon: summon, shopBuy: shopBuy, setPartner: setPartner,
+    addWorkout: addWorkout, sampleWorkout: sampleWorkout, weekDays: weekDays, weekKey: weekKey,
+    botSpec: botSpec, botUnlocked: botUnlocked, startBotFight: startBotFight, finishBotFight: finishBotFight, abandonedFight: abandonedFight,
     fightBot: fightBot, winChance: winChance,
     areaLeader: areaLeader, startChallenge: startChallenge, challengeOpen: challengeOpen, challengeStale: challengeStale, cancelChallenge: cancelChallenge
   };

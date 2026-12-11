@@ -2,8 +2,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MAX_HR, ZONES, MAX_TICK_MS, MAX_WORKOUTS, zoneFor, readHr, whole, createSession, tickSession,
-  energyOf, finishSession, normalizeState, addWorkout
+  MAX_HR, ZONES, MAX_TICK_MS, MAX_WORKOUTS, MAX_PENDING, zoneFor, readHr, whole, createSession, tickSession,
+  energyOf, finishSession, normalizeState, addWorkout, elapsedSec
 } from '../src/common/rules.js'
 
 const hrIn = z => Math.ceil(ZONES[z].min * MAX_HR) + 1
@@ -63,22 +63,51 @@ test('fractions carry over: two half-energy workouts make one', () => {
   assert.equal(whole(st.unsynced), 1)
 })
 
-test('saved state survives bad shapes and keeps at most MAX_WORKOUTS', () => {
+test('saved state survives bad shapes; workouts waiting for the phone are never dropped to make room', () => {
   assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [] })
   let st = null
   for (let i = 0; i < MAX_WORKOUTS + 5; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: false })
-  assert.equal(st.workouts.length, MAX_WORKOUTS)
-  assert.equal(st.unsynced, MAX_WORKOUTS) // energy waiting always matches the workouts kept
-  assert.equal(st.workouts[MAX_WORKOUTS - 1].id, 'w' + (MAX_WORKOUTS + 4))
+  assert.equal(st.workouts.length, MAX_WORKOUTS + 5)
+  assert.equal(st.unsynced, MAX_WORKOUTS + 5) // energy waiting always matches the workouts kept
+  assert.equal(pendingWorkouts(st)[0].id, 'w0')
 })
 
-test('history drops sent and demo workouts before ones still waiting for the phone', () => {
+test('only past MAX_PENDING unsent workouts does the oldest waiting one go', () => {
+  let st = null
+  for (let i = 0; i < MAX_PENDING + 3; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: false })
+  assert.equal(pendingWorkouts(st).length, MAX_PENDING)
+  assert.equal(pendingWorkouts(st)[0].id, 'w3')
+  assert.equal(st.unsynced, MAX_PENDING)
+})
+
+test('sent and demo workouts are trimmed to MAX_WORKOUTS', () => {
+  let st = null
+  for (let i = 0; i < MAX_WORKOUTS + 10; i++) st = addWorkout(st, { id: 'd' + i, energy: 1, demo: true })
+  st = addWorkout(st, { id: 'real', energy: 2, demo: false })
+  assert.equal(st.workouts.length, MAX_WORKOUTS + 1)
+  assert.equal(st.unsynced, 2)
+})
+
+test('changing the watch clock mid-workout neither adds nor removes workout time', () => {
+  const s = createSession(100000)
+  for (let t = 1; t <= 30; t++) tickSession(s, 100000 + t * 1000, hrIn(3))
+  tickSession(s, 5000, hrIn(3)) // clock set back 95 s
+  for (let t = 1; t <= 30; t++) tickSession(s, 5000 + t * 1000, hrIn(3))
+  assert.equal(elapsedSec(s), 60)
+  assert.equal(s.zoneMs[3], 60000)
+  assert.ok(s.effortByMin.every(x => x >= 0))
+  const w = finishSession(s, 35000)
+  assert.equal(w.sec, 60)
+  assert.equal(w.energy, 2)
+})
+
+test("sent and demo workouts make room first; waiting ones all stay", () => {
   let st = null
   for (let i = 0; i < MAX_WORKOUTS; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: i % 2 === 1 })
   st = markSynced(st, 'w0')
   const waiting = pendingWorkouts(st).length
   for (let i = 0; i < 10; i++) st = addWorkout(st, { id: 'n' + i, energy: 2, demo: false })
-  assert.equal(st.workouts.length, MAX_WORKOUTS)
+  assert.equal(st.workouts.length, MAX_WORKOUTS + 10)
   assert.equal(pendingWorkouts(st).length, waiting + 10)
   assert.equal(st.unsynced, waiting + 20)
 })
@@ -170,4 +199,11 @@ test('demo workouts travel as demo, and the watch tracks what was sent', () => {
   assert.deepEqual(pendingWorkouts(st).map(w => w.id), [b.id])
   st = markSynced(st, b.id)
   assert.ok(st.unsynced >= 0 && st.unsynced < 1e-6)
+})
+
+test('a forward clock jump adds at most one tick of workout time', () => {
+  const s = createSession(0)
+  for (let t = 1; t <= 570; t++) tickSession(s, t * 1000, hrIn(3)) // 9:30
+  tickSession(s, 570000 + 3600000, hrIn(3)) // watch time moved an hour ahead
+  assert.ok(elapsedSec(s) <= 575)
 })

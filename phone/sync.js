@@ -65,7 +65,7 @@
     return {
       ok: true,
       workout: {
-        id: 'q' + id, at: at, kind: 'Workout', min: Math.round(minutes), hr: hr,
+        id: 'q' + id, at: at, kind: 'Workout', min: Math.round(minutes), sec: sec, hr: hr,
         energy: demo ? 0 : energy, effortByMin: effort, demo: demo
       }
     };

@@ -28,7 +28,7 @@ The phone app is static files. On the same Wi-Fi as your PC:
 python -m http.server 8765 --bind 0.0.0.0 --directory phone
 ```
 
-Then open `http://<your PC's IP>:8765` on the phone. Over plain http, the browser blocks location and the live camera: the map stays on the sample area and scanning uses **Use a photo**. For the live camera and real location, put the `phone` folder on any https static host (Cloudflare Pages, Netlify, GitHub Pages).
+Then open `http://<your PC's IP>:8765` on the phone. Add `?test=1` (for example `http://<your PC's IP>:8765/?test=1`) to show the test tools: sample workouts (energy only, no bonuses or records) and “pretend I'm there” for leaders. Over plain http, the browser blocks location and the live camera: the map stays on the sample area and scanning uses **Use a photo**. For the live camera and real location, put the `phone` folder on any https static host (Cloudflare Pages, Netlify, GitHub Pages).
 
 ## Watch to phone: QR code
 
@@ -36,10 +36,10 @@ After a workout, tap **To phone** on the watch summary (or tap the energy row on
 
 ## Things to check on the real watch
 
-- **Heart rate:** the workout screen reads it with `@service.health`, the same call the Xiaomi sample uses. The sample doesn't show what the data looks like, so the code takes the first number between 30 and 230. If no reading arrives within 8 s, the screen says so. Tap the heart to switch to a fake heart rate so you can still try everything.
+- **Heart rate:** the workout screen reads it with `@service.health`, the same call the Xiaomi sample uses. The sample doesn't show what the data looks like, so the code takes the first number between 30 and 230. If no reading arrives within 8 s, the screen says so. Tap the heart to look for the heart rate again; tap it twice quickly to switch to a fake heart rate (a demo: no energy) so you can still try everything.
 - **Screen:** it stays on during a workout and goes back to normal at Finish.
 - **Energy rules:** max heart rate is taken as 220 − 22 for now. One minute earns 0.5 in warm-up (50–60%), 1 in zone 2, 2 in zone 3 and 3 in zones 4–5, counted from real elapsed time. A workout where the fake heart rate was used is a demo and keeps no energy.
-- **Saved workouts:** they're kept on the watch in storage key `state` (last 50, with seconds per zone and effort per minute). Each is marked `synced` once you tap **Scanned**.
+- **Saved workouts:** they're kept on the watch in storage key `state` (every workout still waiting for the phone, up to 100, plus the last 50 sent or demo ones, with seconds per zone and effort per minute). Each is marked `synced` once you tap **Scanned**. Check that a 100-workout state still saves on the real watch.
 - **QR code:** the `<qrcode>` component needs Vela API level 2. Check that the code shows and that the phone reads it from about 15–25 cm.
 
 ## Languages

@@ -24,8 +24,11 @@ export const FRAME_COUNT = { idle: 12, run: 8, cheer: 10 }
 export const EFFORT_PER_MIN = [0, 1, 2, 3, 4, 5]
 
 export const HR_FRESH_MS = 10000 // a reading older than this no longer counts
-export const MAX_TICK_MS = 5000 // a late timer can credit at most this much time at once
-export const MAX_WORKOUTS = 50
+export const MAX_TICK_MS = 5000 // a late timer can credit at most this much heart-rate time at once
+export const MAX_GAP_MS = MAX_TICK_MS // the workout clock moves at most this much per tick, so a late timer or a changed watch time adds at most 5 s
+export const MAX_SESSION_SEC = 12 * 3600 // a workout left running this long finishes by itself (the phone takes up to 24 h)
+export const MAX_WORKOUTS = 50 // sent and demo workouts kept for the record
+export const MAX_PENDING = 100 // workouts still waiting for the phone are kept up to this many
 
 export function zoneFor(hr) {
   if (!hr) return 0
@@ -71,10 +74,13 @@ export function clock(sec) {
 export function whole(x) { return Math.floor(x + 1e-6) }
 
 // ---- a workout session ---------------------------------------------------------------------
+// The workout clock (elapsedMs) only moves forward by the time between ticks, so changing the watch's
+// time during a workout can't add or remove workout time. startedAt is only the label for when it began.
 export function createSession(now) {
   return {
     startedAt: now,
     lastTick: now,
+    elapsedMs: 0,
     zoneMs: ZONES.map(() => 0),
     effortByMin: [], // effort points earned in each minute of the workout
     hrSum: 0,
@@ -86,13 +92,17 @@ export function createSession(now) {
 
 // Advance the session to `now` with the current heart rate (0 = no fresh reading). Returns the zone.
 export function tickSession(s, now, hr) {
-  const dt = Math.max(0, Math.min(MAX_TICK_MS, now - s.lastTick))
+  const raw = now - s.lastTick
   s.lastTick = now
+  const step = raw > 0 ? Math.min(MAX_GAP_MS, raw) : 0 // clock moved back: no time passes
+  const end = (s.elapsedMs || 0) + step
+  s.elapsedMs = end
+  const dt = Math.min(MAX_TICK_MS, step)
   if (!hr) return 0
   const z = zoneFor(hr)
   s.zoneMs[z] += dt
-  // Credit the interval (now - dt, now] to the minutes it actually covers.
-  let t = now - dt - s.startedAt, end = now - s.startedAt
+  // Credit the interval (end - dt, end] of the workout clock to the minutes it actually covers.
+  let t = end - dt
   while (t < end) {
     const minute = Math.max(0, Math.floor(t / 60000))
     const upto = Math.min(end, (minute + 1) * 60000)
@@ -112,13 +122,14 @@ export function energyOf(zoneMs) {
   return e
 }
 
-export function elapsedSec(s, now) { return Math.floor((now - s.startedAt) / 1000) }
+// Workout time so far. `now` is accepted for older callers but the workout clock is what counts.
+export function elapsedSec(s) { return Math.floor((s.elapsedMs || 0) / 1000) }
 
 export function finishSession(s, now) {
   const w = {
     id: s.startedAt.toString(36) + Math.floor(Math.random() * 1e6).toString(36),
     at: s.startedAt,
-    sec: elapsedSec(s, now),
+    sec: elapsedSec(s),
     avgHr: s.hrCount ? Math.round(s.hrSum / s.hrCount) : 0,
     energy: Math.round(energyOf(s.zoneMs) * 1000) / 1000,
     zoneSec: s.zoneMs.map(ms => Math.round(ms / 1000)),
@@ -139,19 +150,27 @@ export function normalizeState(raw) {
 }
 
 // Demo workouts are kept for the record but never add energy.
-// History keeps MAX_WORKOUTS; sent and demo workouts go first, so a workout still waiting for the
-// phone is only dropped when every kept workout is waiting.
+// Workouts still waiting for the phone are never dropped to make room (up to MAX_PENDING of them);
+// sent and demo workouts are trimmed, oldest first, so at most MAX_WORKOUTS of them stay.
 export function addWorkout(raw, w) {
   const st = normalizeState(raw)
   st.workouts.push(w)
-  while (st.workouts.length > MAX_WORKOUTS) {
-    let i = 0
-    while (i < st.workouts.length && isPending(st.workouts[i])) i++
-    st.workouts.splice(i < st.workouts.length ? i : 0, 1)
+  const pending = st.workouts.filter(isPending).length
+  let done = st.workouts.length - pending
+  for (let i = 0; i < st.workouts.length && done > MAX_WORKOUTS;) {
+    if (!isPending(st.workouts[i])) { st.workouts.splice(i, 1); done-- } else i++
+  }
+  // Only if a hundred workouts were never sent does the oldest waiting one go.
+  let extra = pending - MAX_PENDING
+  for (let i = 0; i < st.workouts.length && extra > 0;) {
+    if (isPending(st.workouts[i])) { st.workouts.splice(i, 1); extra-- } else i++
   }
   st.unsynced = waitingEnergy(st.workouts)
   return st
 }
+
+// How many more workouts fit before the oldest waiting one would be dropped.
+export function pendingRoom(raw) { return Math.max(0, MAX_PENDING - pendingWorkouts(raw).length) }
 
 // ---- sending workouts to the phone by QR code -------------------------------------------------
 // The watch can't reach the phone directly yet, so a finished workout is shown as a QR code and the

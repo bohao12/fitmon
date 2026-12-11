@@ -341,7 +341,7 @@ test('review fixes: duplicate syncs, future and effortless workouts, malformed c
   const e0 = S.energy;
   Game.addWorkout(S, w, t0);
   assert.equal(Game.addWorkout(S, w, t0).duplicate, true);
-  assert.equal(S.energy, e0 + w.e, 'a retried sync pays once');
+  assert.equal(S.energy, e0 + w.e, 'a retried sync pays once (test samples earn no bonuses)');
   const L = Leaders.leadersNear(1.2966, 103.7764)[0];
   Game.startChallenge(S, L, { here: true, now: t0 });
   assert.equal(Game.addWorkout(S, { at: t0 + 3 * 3600000 - 1, effortByMin: Array(20).fill(5) }, t0 + 60000).duel, null, 'future-dated workout');
@@ -441,4 +441,158 @@ test('a resting workout or a challenge long past its deadline settles nothing', 
   const late = G.addWorkout(S, { id: 'ql', at: now + 60000, energy: 10, min: 10, effortByMin: Array(10).fill(5) }, now + (3 + 25) * 3600000);
   assert.equal(late.duel, null);
   assert.equal(S.challenge, null);
+});
+
+// ---------------------------------------------------------------- iteration 1d: audit fixes and workout rewards
+const workoutAt = (at, min, zone, id) => ({ id: id || 'q' + at.toString(36), at, kind: 'Workout', min, hr: 140, energy: min * 2, effortByMin: Array(min).fill(zone) });
+
+test('1d: an old QR code never pays again, even after its id is forgotten', () => {
+  const S = Game.newSave(), t0 = new Date(2026, 0, 5, 8).getTime();
+  const first = workoutAt(t0, 5, 2, 'qfirst');
+  Game.addWorkout(S, first, t0);
+  for (let i = 1; i <= Game.SEEN_MAX + 5; i++) Game.addWorkout(S, workoutAt(t0 + i * 60000, 5, 2, 'q' + i), t0 + i * 60000);
+  const e = S.energy;
+  const again = Game.addWorkout(S, first, t0 + 2e8);
+  assert.equal(again.tooOld, true, 'refused, but not claimed as a confirmed duplicate');
+  assert.equal(S.energy, e);
+  // Saves from before 1d kept plain id strings; they still block repeats.
+  const old = Game.sanitize({ seen: ['qabc'] });
+  assert.equal(Game.addWorkout(old, workoutAt(t0, 5, 2, 'qabc'), t0).duplicate, true);
+});
+
+test('1d: leader scores compare exactly, so 30.04 beats 30.00', () => {
+  const mine = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3.04], theirs = Array(10).fill(3);
+  const d = Leaders.duel(mine, theirs);
+  assert.equal(d.won, true);
+  assert.equal(d.mine.score, 30.04);
+  assert.equal(Leaders.duel(theirs, theirs).won, false, 'a tie stays with the leader');
+});
+
+test('1d: first real workout gives a free summon; tickets are used before energy', () => {
+  const S = Game.newSave(), t0 = new Date(2026, 0, 5, 8).getTime();
+  const short = Game.addWorkout(S, workoutAt(t0, 5, 3), t0);
+  assert.equal(short.bonus.first, false, 'under 10 minutes earns no bonus');
+  const demo = Game.addWorkout(S, Object.assign(workoutAt(t0 + 1e6, 20, 3), { demo: true }), t0 + 1e6);
+  assert.equal(demo.bonus.first, false, 'demo workouts earn no bonus');
+  const r = Game.addWorkout(S, workoutAt(t0 + 2e6, 20, 3), t0 + 2e6);
+  assert.equal(r.bonus.first, true);
+  assert.equal(S.tickets, 1);
+  const e = S.energy, s = Game.summon(S, 1, seeded(1));
+  assert.equal(s.ok, true); assert.equal(s.ticket, true); assert.equal(S.energy, e); assert.equal(S.tickets, 0);
+  Game.addWorkout(S, workoutAt(t0 + 3e6, 20, 3), t0 + 3e6);
+  assert.equal(S.tickets, 0, 'only the first workout ever');
+});
+
+test('1d: daily workout bonus once per day; three days in a week earn a free summon', () => {
+  const S = Game.newSave();
+  S.bonus.first = true; // isolate the weekly goal
+  const mon = new Date(2026, 0, 5, 7).getTime(), day = 864e5; // Monday 5 Jan 2026
+  const a = Game.addWorkout(S, workoutAt(mon, 15, 2), mon);
+  assert.equal(a.bonus.daily, Game.DAILY_WORKOUT_BONUS);
+  const b = Game.addWorkout(S, workoutAt(mon + 3600000, 15, 2), mon + 3600000);
+  assert.equal(b.bonus.daily, 0, 'second workout the same day');
+  Game.addWorkout(S, workoutAt(mon + 2 * day, 15, 2), mon + 2 * day);
+  assert.equal(S.tickets, 0);
+  const c = Game.addWorkout(S, workoutAt(mon + 4 * day, 15, 2), mon + 4 * day);
+  assert.equal(c.bonus.week, true); assert.equal(S.tickets, 1);
+  Game.addWorkout(S, workoutAt(mon + 5 * day, 15, 2), mon + 5 * day);
+  assert.equal(S.tickets, 1, 'the weekly goal pays once a week');
+  const next = Game.addWorkout(S, workoutAt(mon + 7 * day, 15, 2), mon + 7 * day);
+  assert.equal(next.bonus.weekDays, 1, 'a new week starts on Monday');
+});
+
+test('1d: beating your own best 10 minutes pays a bonus', () => {
+  const S = Game.newSave(), t0 = new Date(2026, 0, 5, 8).getTime();
+  const a = Game.addWorkout(S, workoutAt(t0, 20, 2), t0);
+  assert.equal(a.bonus.pb.score, 20); assert.equal(a.bonus.pb.bonus, 0, 'the first best is just recorded');
+  const b = Game.addWorkout(S, workoutAt(t0 + 1e6, 20, 3), t0 + 1e6);
+  assert.equal(b.bonus.pb.bonus, Game.PB_BONUS);
+  assert.equal(Game.addWorkout(S, workoutAt(t0 + 2e6, 20, 1), t0 + 2e6).bonus.pb, null);
+  assert.equal(Game.sanitize(JSON.parse(JSON.stringify(S))).best.score, 30);
+});
+
+test('1d: stats stop at the save limit, so a reload never takes progress away', () => {
+  const S = Game.newSave();
+  S.energy = 1e6; S.owned.mochi.pow = 998;
+  const r = Game.train(S, 'pow');
+  assert.equal(r.ok, true); assert.equal(S.owned.mochi.pow, 999);
+  assert.equal(Game.train(S, 'pow').reason, 'max');
+  assert.equal(Game.sanitize(JSON.parse(JSON.stringify(S))).owned.mochi.pow, 999);
+});
+
+test('1d: a bot fight left by closing the page counts as a loss on the next launch', () => {
+  const S = Game.newSave();
+  assert.equal(Game.startBotFight(S, 0, 1).ok, true);
+  const L = Game.sanitize(JSON.parse(JSON.stringify(S)));
+  assert.ok(L.battle.active);
+  assert.equal(Game.abandonedFight(L), true);
+  assert.equal(L.battle.losses, 1); assert.equal(L.battle.active, null);
+  assert.equal(Game.abandonedFight(L), false);
+  Game.startBotFight(S, 0, 1); Game.finishBotFight(S, 0, true);
+  assert.equal(S.battle.active, null, 'a finished fight leaves nothing to settle');
+});
+
+test('1d: the streak shown drops to 0 after a missed day', () => {
+  const S = Game.newSave(), d0 = new Date(2026, 0, 5, 9).getTime();
+  S.energy = 1000;
+  Game.train(S, 'sta', d0);
+  assert.equal(Game.streakNow(S, d0 + 864e5), 1);
+  assert.equal(Game.streakNow(S, d0 + 3 * 864e5), 0);
+});
+
+test('1d: old workouts synced late earn no daily bonus or weekly goal', () => {
+  const S = Game.newSave(), now = new Date(2026, 0, 20, 9).getTime(), day = 864e5;
+  S.bonus.first = true;
+  for (let k = 3; k <= 6; k++) assert.equal(Game.addWorkout(S, workoutAt(now - k * day, 15, 2), now).bonus.daily, 0);
+  assert.equal(S.tickets, 0);
+  assert.equal(Game.addWorkout(S, workoutAt(now - day, 15, 2), now).bonus.daily, Game.DAILY_WORKOUT_BONUS, 'yesterday still counts');
+});
+
+test('1d review: legacy ids never expire; samples and effortless or short workouts earn no rewards', () => {
+  const S = Game.sanitize({ seen: ['qlegacy'] }), t0 = Date.now() - 1e9;
+  for (let i = 0; i < Game.SEEN_MAX; i++) Game.addWorkout(S, workoutAt(t0 + i * 1000, 5, 2, 'q' + i), Date.now());
+  assert.equal(Game.addWorkout(S, workoutAt(t0 + 5e8, 5, 2, 'qlegacy'), Date.now()).duplicate, true);
+  const T = Game.newSave(), now = Date.now();
+  assert.equal(Game.addWorkout(T, Game.sampleWorkout(seeded(2), 3, now), now).bonus.first, false, 'sample');
+  assert.equal(Game.addWorkout(T, { id: 'qa', at: now, min: 10, sec: 600, energy: 0, effortByMin: [] }, now).bonus.first, false, 'no heart rate');
+  assert.equal(Game.addWorkout(T, Object.assign(workoutAt(now, 10, 3, 'qb'), { sec: 570 }), now).bonus.first, false, '9:30 rounds to 10 min but is short');
+  assert.equal(Game.addWorkout(T, Object.assign(workoutAt(now, 10, 3, 'qc'), { sec: 600 }), now).bonus.first, true);
+  assert.equal(T.best.score, 30);
+});
+
+test('1d review: reward days use the save\'s own time zone', () => {
+  const S = Game.newSave(); S.bonus.first = true; S.tz = 480; // UTC+8
+  const sunLateUtc = Date.UTC(2026, 0, 11, 20); // Sunday 20:00 UTC = Monday 04:00 in UTC+8
+  const r = Game.addWorkout(S, workoutAt(sunLateUtc, 15, 2), sunLateUtc);
+  assert.equal(r.bonus.daily, Game.DAILY_WORKOUT_BONUS);
+  assert.equal(S.bonus.days[0], '2026-1-12');
+  assert.equal(Game.addWorkout(S, workoutAt(sunLateUtc + 1000, 15, 2), sunLateUtc + 1000).bonus.daily, 0, 'same reward day');
+});
+
+test('1d review: one fight gives one result, even across tabs', () => {
+  const S = Game.newSave();
+  const st = Game.startBotFight(S, 0, 1);
+  Game.abandonedFight(S); // another tab counted it as left
+  assert.equal(Game.finishBotFight(S, 0, true, st.id).ok, false);
+  assert.equal(S.battle.wins, 0); assert.equal(S.battle.losses, 1);
+  const st2 = Game.startBotFight(S, 0, 2);
+  assert.equal(Game.finishBotFight(S, 0, true, st2.id).ok, true);
+  assert.equal(Game.finishBotFight(S, 0, true, st2.id).ok, false, 'never twice');
+});
+
+test('1d round 3: a test sample only plays a practice duel; the reward zone is fixed by the first reward', () => {
+  const S = Game.newSave(), t0 = Date.now();
+  const L = Leaders.leadersNear(1.2966, 103.7764)[0];
+  Game.startChallenge(S, L, { here: true, now: t0 });
+  const e = S.energy, w = Game.sampleWorkout(seeded(4), 4.5, t0 + 60000);
+  const r = Game.addWorkout(S, w, t0 + 60000);
+  assert.equal(r.duel.practice, true);
+  assert.equal(S.energy, e + w.e, 'energy only, no leader reward');
+  assert.ok(S.challenge, 'challenge stays open');
+  assert.deepEqual(S.areas, {}); assert.equal(S.leaders.wins + S.leaders.losses, 0);
+  const T = Game.newSave();
+  Game.weekDays(T); Game.rewardToday(T);
+  assert.equal(T.tz, null, 'showing the screens does not fix the zone');
+  Game.addWorkout(T, workoutAt(t0, 15, 2), t0);
+  assert.equal(typeof T.tz, 'number');
 });

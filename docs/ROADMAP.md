@@ -9,7 +9,7 @@ The prototype is throwaway: it exists to find the fun before a production build.
 | Role | Model | Used for |
 |---|---|---|
 | Lead | Claude Opus | game design, architecture, core code, final calls |
-| Reviewer | GPT-6.2 Sol | bug hunt + ideas after each iteration |
+| Reviewer | GPT-6.2 Astra (was Sol) | bug hunt + ideas after each iteration |
 | Tester | Claude Sonnet | runs written test checklists (unit tests, phone in a browser, watch build) and reports |
 | Fast helper | Gemini Hydrogen | bulk, mechanical jobs: content lines, art variants, doc lookups (needs the Google account verified in Antigravity) |
 
@@ -39,7 +39,7 @@ The prototype is throwaway: it exists to find the fun before a production build.
 - **Battle screen**: wide stage with the two pets facing each other (turned sideways when the phone is upright), lunges, hops, dashes, projectiles, per-skill effects, heal sparkles and screen shake.
 - **Pets**: 32×32 pixel art (soft style retired). Each species has its own body shape (pear bunny, loaf cat, wide bear, slim fox, tall-egg dragon, teardrop star-cat) and one signature detail.
 
-## Iteration 1c: QR code sync, no server (this one)
+## Iteration 1c: QR code sync, no server (done)
 
 - **Watch**: after a workout, **To phone** on the summary shows the workout as a QR code (Vela `<qrcode>`, API level 2+). Tap the energy row on Home to show any workouts still waiting. **Scanned** marks it sent and lowers the energy waiting on the watch.
 - **Phone**: **Scan watch QR** uses the live camera (needs https or localhost) or **Use a photo** (works on plain http too). jsQR is bundled in `phone/vendor/` and loads only when scanning. Format and checks: `phone/sync.js` and `encodeWorkout` in `watch/src/common/rules.js`.
@@ -47,6 +47,49 @@ The prototype is throwaway: it exists to find the fun before a production build.
 - Optional: set `SYNC_URL` in `rules.js` to the phone app's https address. Then the code is a link, and the phone's normal camera or WeChat scanner opens the app with the workout.
 - Limits: one-way only, and the format is readable, so codes can be forged. The check only catches misreads and casual edits. Leaders need the server.
 - Interconnect (automatic watch ↔ phone) needs a native Android app with the same package and signature, plus Xiaomi's Wear SDK, which is partner-only for now.
+
+## Iteration 1d: audit fixes and reasons to exercise (done)
+
+From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely ones are fixed, with tests.
+
+**Never lose a workout**
+- Phone: the scanner buzzes and says "tap Scanned on your watch" only after the workout is saved (or was already there). A failed save keeps the scanner open and says not to tap Scanned yet.
+- Phone: every action (train, summon, shop, battles, challenges, workouts) starts from the latest save and is undone if the browser won't save, so a second tab or a full storage can't erase or fake progress.
+- Phone: old QR codes can't pay twice, even after their id is forgotten (`seenFloor`).
+- Watch: workouts waiting for the phone are never dropped to make room (up to 100; Home warns at 80). A workout that fails to save stays in memory: Summary offers Save again and can still show its QR code. A damaged save is never overwritten unless its backup copy was written.
+- Watch: the workout clock only moves forward, so changing the watch's time mid-workout can't add or remove time. A workout left running 12 h finishes by itself (the phone accepts up to 24 h).
+- Watch: tapping the heart looks for the heart rate again; only a second tap within 3 s switches to demo (no energy). The Scanned button is replaced by Back when the watch can't show QR codes.
+
+**Fairness and display**
+- Leader scores are compared in exact hundredths (30.04 beats 30.00).
+- Closing or reloading the page mid-fight counts as a loss on the next launch, like Leave.
+- The streak shown drops to 0 after a missed day; day-based text refreshes when you come back to the app.
+- Stats stop at 999 (the save limit). "Miss!" is translated.
+
+**Reasons to exercise (the review's top ideas)**
+- First real workout (10+ min): a free summon ticket. First workout each day: +10 energy. 3 workout days in a week (Mon–Sun): another free summon. Beating your best 10 minutes: +10 energy.
+- After each sync a sheet shows what the workout earned, the bonuses, progress to the next summon, drills now affordable and the weekly goal.
+- Home shows this week's goal and what the next workout can earn.
+- Leader rows show your best 10 minutes next to their record. In the sample area (no location yet) leaders can be challenged to try it out.
+- Bot first wins pay 25–80 (was 10–50), about a drill each.
+- Test tools (sample workouts, "pretend I'm there", the challenge's test buttons) show only with `?test=1`. Sample workouts are marked "test" and pay energy only: no tickets, bonuses or records.
+
+**Second review round (Astra, same day)**
+- One tab plays at a time: opening FitMon in another tab pauses this one ("Play here" takes it back).
+- Each bot fight has an id; only the fight still marked as running can record a result, so one fight never gives a win and a loss.
+- Rewards need 10+ minutes (exact seconds from the QR) **and** at least 10 effort in the best 10 minutes, so clock time without a heart rate earns nothing. The watch clock moves at most 60 s per tick.
+- Reward days and weeks use one time zone per save (set at the first reward).
+- Ids from saves before 1d are kept for good. A workout older than everything the phone remembers is refused with its own message ("can't be added"), not treated as already synced, so the scanner never says to tap Scanned for it.
+- The scanner retries a refused code every 3 s on the camera, and at once for a new photo.
+- Watch: every workout that fails to save stays in memory, is shown on Home and the sync page, and is written by the next save that works. Summary shows Save again and To phone. Scanned waits until the watch confirms it can show QR codes.
+- Daily and weekly rewards only count workouts synced within 2 days.
+
+**Third review round**
+- Every save checks which tab owns the game at that moment, not only when the other tab's notice arrives. (localStorage has no transactions, so a gap of microseconds remains; the server in iteration 2 removes it.)
+- The watch clock moves at most 5 s per tick, so changing the watch time can't stretch a 9:30 workout past 10 minutes. A heart-rate reading from "the future" (time set back) counts as stale.
+- Scanned is offered only once the watch confirms it can show QR codes; if it can't tell, only Back.
+- A test sample during a challenge plays a practice duel: no reward, no area, challenge stays open.
+- A scan in a paused tab is refused cleanly. Test tools follow `?test=1` on each load. The drill estimate follows the daily doubles and the cap. The reward time zone is fixed by the first reward, not by opening the app.
 
 ## Iteration 2: real sync
 

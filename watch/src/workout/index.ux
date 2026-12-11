@@ -23,7 +23,7 @@ import brightness from '@system.brightness'
 import vibrator from '@system.vibrator'
 import {
   ZONES, FRAME_COUNT, HR_FRESH_MS, readHr, clock, whole,
-  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout
+  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout, MAX_SESSION_SEC
 } from '../common/game.js'
 import { tr } from '../common/text.js'
 
@@ -47,6 +47,7 @@ export default {
     energy: 0,
     finishText: 'Finish',
     demo: false,
+    askDemo: 0,
     L: null
   },
 
@@ -54,8 +55,10 @@ export default {
     const z = ZONES.map((x, i) => tr(this, 'zone.z' + i, x.name))
     this.L = {
       zones: z, finding: tr(this, 'workout.finding', 'Finding heart rate...'), noHr: tr(this, 'workout.noHr', 'No heart rate: tap the heart'),
-      finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'), demo: tr(this, 'workout.demo', 'DEMO ')
+      finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'), demo: tr(this, 'workout.demo', 'DEMO '),
+      demoAsk: tr(this, 'workout.demoAsk', 'Tap again: demo, no energy')
     }
+    this.askDemo = 0 // time of the first heart tap; a second tap soon after switches to demo
     this.zoneName = this.L.finding
     this.finishText = this.L.finish
   },
@@ -86,6 +89,18 @@ export default {
   },
 
   startHr(mine) {
+    this.subscribe(mine)
+    // Also poll, in case the subscription is slow to fire.
+    timers.poll = setInterval(() => {
+      if (this.demo || mine !== session) return
+      try {
+        const v = readHr(health.getHr())
+        if (v) this.onHr(mine, v)
+      } catch (e) { /* not available on this watch */ }
+    }, 2000)
+  },
+  subscribe(mine) {
+    try { health.unsubscribeSample({ dataType: HEART_RATE }) } catch (e) { /* not subscribed yet */ }
     try {
       health.subscribeSample({
         dataType: HEART_RATE,
@@ -95,14 +110,6 @@ export default {
     } catch (e) {
       console.log(`[FitMon] subscribeSample threw: ${e}`)
     }
-    // Also poll, in case the subscription is slow to fire.
-    timers.poll = setInterval(() => {
-      if (this.demo || mine !== session) return
-      try {
-        const v = readHr(health.getHr())
-        if (v) this.onHr(mine, v)
-      } catch (e) { /* not available on this watch */ }
-    }, 2000)
   },
 
   onHr(mine, v) {
@@ -114,17 +121,30 @@ export default {
 
   // Tap the heart: fake a heart rate so the prototype can be tried at a desk.
   // Once used, the workout is marked as a demo and earns no real energy.
+  // Tap the heart: look for the heart rate again (one tap never gives up the real reading).
+  // Tap it again within 3 s: fake a heart rate so the prototype can be tried at a desk. Once used,
+  // the workout is marked as a demo and earns no real energy. While in demo, a tap turns the fake off.
   toggleDemo() {
-    if (!session) return
-    this.demo = !this.demo
-    if (this.demo) session.demo = true
-    else { this.hr = 0; this.hrText = '--'; this.lastHrAt = 0 }
+    const mine = session
+    if (!mine) return
+    if (this.demo) { this.demo = false; this.hr = 0; this.hrText = '--'; this.lastHrAt = 0; return }
+    const now = Date.now()
+    if (this.askDemo && now - this.askDemo < 3000) {
+      this.askDemo = 0
+      this.demo = true
+      mine.demo = true
+      return
+    }
+    this.askDemo = now
+    this.subscribe(mine)
+    this.zoneName = this.L.demoAsk
+    this.zoneColor = '#9a7f88'
   },
 
   tick(mine) {
     if (mine !== session) return
     const now = Date.now()
-    const sec = elapsedSec(mine, now)
+    let sec = elapsedSec(mine)
 
     if (this.demo) {
       this.hr = Math.round(130 + 40 * Math.sin(sec / 20) + Math.random() * 6 - 3)
@@ -132,18 +152,21 @@ export default {
       this.lastHrAt = now
     }
 
-    const fresh = this.lastHrAt && now - this.lastHrAt < HR_FRESH_MS
+    // A reading from the "future" (the watch time was set back) is stale, not fresh.
+    const fresh = this.lastHrAt && now >= this.lastHrAt && now - this.lastHrAt < HR_FRESH_MS
     const hr = fresh ? this.hr : 0
     const before = mine.peakZone
     const z = tickSession(mine, now, hr)
-
+    sec = elapsedSec(mine)
+    const asking = this.askDemo && now - this.askDemo < 3000
+    if (!asking) this.askDemo = 0
     if (hr) {
       this.zoneName = (mine.demo ? this.L.demo : '') + this.L.zones[z]
       this.zoneColor = ZONES[z].color
       if (z > before && z >= 2) vibrator.vibrate({ mode: 'short' })
     } else {
       this.hrText = '--'
-      this.zoneName = sec >= 8 ? this.L.noHr : this.L.finding
+      this.zoneName = asking ? this.L.demoAsk : sec >= 8 ? this.L.noHr : this.L.finding
       this.zoneColor = '#9a7f88'
     }
     this.energy = whole(energyOf(mine.zoneMs))
@@ -153,6 +176,8 @@ export default {
     // The pet's animation follows your effort; while waiting for a reading it jogs gently.
     const look = hr ? ZONES[z] : ZONES[1]
     this.setAnim(look.anim, look.fps)
+    // Left running for half a day: finish it, so it still fits what the phone accepts.
+    if (sec >= MAX_SESSION_SEC) this.end()
   },
 
   setAnim(name, fps) {
@@ -198,7 +223,7 @@ export default {
           unsynced: whole(res.state.unsynced),
           demo: w.demo ? 1 : 0,
           saved: res.ok ? 1 : 0,
-          id: res.ok ? w.id : ''
+          id: w.id
         }
       })
     })
