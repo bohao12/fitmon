@@ -728,6 +728,10 @@
     rows.push(res.demo ? t('Fake heart rate: no energy') : `${t('Workout, {min} min', { min: res.entry.min })}<b>+${e} ${bolt16}</b>`);
     if (b.daily) rows.push(`${t('First workout today')}<b>+${b.daily} ${bolt16}</b>`);
     if (b.pb) rows.push(b.pb.bonus ? `${t('New best 10 minutes: {s} (was {o})', { s: b.pb.score, o: b.pb.old })}<b>+${b.pb.bonus} ${bolt16}</b>` : `${t('Your best 10 minutes: {s}', { s: b.pb.score })}<b>${t('set')}</b>`);
+    if (b.capsule) {
+      const c = b.capsule, nm = G.look(c.id).name;
+      rows.push(`${t('Watch capsule: {pet} {stars}', { pet: nm, stars: stars(c.rarity) })}<b class="tk">${c.isNew ? t('new pet!') : c.rankUp ? t('rank up') : '+' + c.shards + ' ' + GEM.replace('<svg', '<svg width="14" height="14" fill="#6446d4"')}</b>`);
+    } else if (b.capsuleMissed) rows.push(`<small>${b.capsuleMissed === 'late' ? t('This workout\'s capsule was synced more than 2 days late, so it is empty.') : t('Today\'s capsule was already collected.')}</small>`);
     if (b.first) rows.push(`${t('First workout ever')}<b class="tk">${t('free summon!')}</b>`);
     if (b.week) rows.push(`${t('Weekly goal: {n} workout days', { n: G.WEEK_GOAL_DAYS })}<b class="tk">${t('free summon!')}</b>`);
     if (res.entry.sample) rows.push(`<small>${t('Test workout: energy only, no bonuses or records.')}</small>`);

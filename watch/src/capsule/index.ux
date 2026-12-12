@@ -1,0 +1,125 @@
+<template>
+  <div class="page">
+    <text class="title">{{title}}</text>
+    <div class="stage" @click="open">
+      <image class="{{phase === 'shown' ? 'petimg' : 'cap'}}" style="margin-left: {{shake}}px" src="{{img}}" />
+    </div>
+    <text class="stars" if="{{phase === 'shown'}}">{{starText}}</text>
+    <text class="small note">{{note}}</text>
+    <div class="row btns" if="{{phase === 'shown'}}">
+      <div class="btn half ghost" @click="done">
+        <text class="btn-text ghost-text">{{doneText}}</text>
+      </div>
+      <div class="btn half" @click="send">
+        <text class="btn-text">{{sendText}}</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import vibrator from '@system.vibrator'
+import { capsulePet } from '../common/rules.js'
+import { tr } from '../common/text.js'
+
+// The daily capsule from today's first bonus workout. Tap to open: it shakes, cracks and shows the pet.
+// The pet comes from the workout's id (rules.js capsulePet); the phone adds the same pet when it scans
+// this workout's QR code, so the watch only shows it here.
+let timer = null
+
+export default {
+  protected: {
+    id: ''
+  },
+  private: {
+    phase: 'closed', // closed -> shaking -> shown
+    img: '/common/capsule.png',
+    shake: 0,
+    title: '',
+    note: '',
+    starText: '',
+    doneText: 'Done',
+    sendText: 'To phone'
+  },
+  onReady() {
+    this.title = tr(this, 'capsule.title', 'Daily capsule!')
+    this.note = tr(this, 'capsule.tap', 'Tap to open')
+    this.doneText = tr(this, 'summary.done', 'Done')
+    this.sendText = tr(this, 'summary.send', 'To phone')
+  },
+  onDestroy() { this.stop() },
+  onHide() { this.stop() },
+  stop() { if (timer) { clearInterval(timer); timer = null } },
+  open() {
+    if (this.phase !== 'closed' || !this.id) return
+    this.phase = 'shaking'
+    const moves = [-12, 12, -10, 10, -8, 8, -5, 5, 0]
+    let i = 0
+    this.stop()
+    timer = setInterval(() => {
+      if (i < moves.length) { this.shake = moves[i++]; return }
+      if (i === moves.length) { this.img = '/common/capsule-open.png'; i++; return }
+      this.stop()
+      this.reveal()
+    }, 90)
+  },
+  reveal() {
+    const pet = capsulePet(this.id)
+    const name = tr(this, 'pets.' + pet.id, pet.id)
+    this.img = `/common/pets/${pet.id}.png`
+    this.title = tr(this, 'capsule.got', 'You got {name}!').replace('{name}', name)
+    this.starText = '★★★'.slice(0, pet.rarity)
+    this.note = tr(this, 'capsule.keep', 'Scan to your phone to keep it')
+    this.phase = 'shown'
+    try { vibrator.vibrate({ mode: 'long' }) } catch (e) { /* no buzz */ }
+  },
+  done() { router.back() },
+  send() { router.push({ uri: 'sync', params: { id: this.id } }) }
+}
+</script>
+
+<style>
+@import '../common/pet.css';
+.title {
+  color: #5b3b45;
+  font-size: 30px;
+  font-weight: bold;
+  margin-top: 10px;
+}
+.stage {
+  width: 220px;
+  height: 200px;
+  justify-content: center;
+  align-items: center;
+}
+.cap {
+  width: 180px;
+  height: 180px;
+}
+.petimg {
+  width: 200px;
+  height: 200px;
+}
+.stars {
+  color: #f5b400;
+  font-size: 30px;
+}
+.note {
+  margin-top: 2px;
+}
+.btns {
+  margin-top: 4px;
+}
+.half {
+  width: 150px;
+  margin-left: 6px;
+  margin-right: 6px;
+}
+.ghost {
+  background-color: #f3dde3;
+}
+.ghost-text {
+  color: #5b3b45;
+}
+</style>

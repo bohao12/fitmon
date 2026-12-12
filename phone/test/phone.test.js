@@ -639,3 +639,26 @@ test('a station area can be challenged, won, saved and reloaded', () => {
   const T = Game.newSave(); Game.startChallenge(T, Leaders.leadersNear(1.2966, 103.7764)[1], { here: true, now: t0 });
   assert.equal(Game.sanitize(JSON.parse(JSON.stringify(T))).challenge.id, T.challenge.id);
 });
+
+test('watch capsule: the phone adds exactly the pet the watch showed, once a day', async () => {
+  const R = await import('../../watch/src/common/rules.js');
+  for (let i = 0; i < 300; i++) assert.deepEqual(Gacha.capsulePet('w' + i), R.capsulePet('w' + i), 'watch and phone agree');
+  const Sync = require('../sync.js');
+  const t0 = Date.now() - 3600e3;
+  const ww = { id: 'capw1', at: t0, sec: 900, avgHr: 130, energy: 20, effortByMin: Array(15).fill(2), demo: false };
+  const st = R.addWorkout({}, ww);
+  const dec = Sync.decode(R.encodeWorkout(st.workouts[0]));
+  assert.ok(dec.ok && dec.workout.capsule === true);
+  const S = Game.newSave(), pity = S.gacha.pity;
+  const r = Game.addWorkout(S, dec.workout, Date.now());
+  const want = R.capsulePet('capw1');
+  assert.equal(r.bonus.capsule.id, want.id);
+  assert.ok(S.owned[want.id]);
+  assert.equal(S.gacha.pity, pity, 'capsules do not count for pity');
+  // A second capsule the same day is refused (one a day), and so is one synced too late.
+  const w2 = Object.assign({}, dec.workout, { id: 'qcapw2', at: t0 + 60e3 });
+  assert.equal(Game.addWorkout(S, w2, Date.now()).bonus.capsuleMissed, 'used');
+  const old = Object.assign({}, dec.workout, { id: 'qcapw3', at: Date.now() - 5 * 864e5 });
+  assert.equal(Game.addWorkout(S, old, Date.now()).bonus.capsuleMissed, 'late');
+  assert.deepEqual(Game.sanitize(JSON.parse(JSON.stringify(S))).bonus.caps, S.bonus.caps);
+});

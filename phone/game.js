@@ -60,7 +60,7 @@
       seenOld: [],      // ids saved before 1d had no start time, so they are kept for good instead
       tz: null,         // minutes east of UTC fixed at the first reward, so reward days never move with the phone's time zone
       tickets: 0,       // free summons
-      bonus: { first: false, days: [], weeks: [] }, // days that got the daily workout bonus, weeks whose goal paid
+      bonus: { first: false, days: [], weeks: [], caps: [] }, // days that got the daily workout bonus, weeks whose goal paid
       best: { score: 0, at: 0 } // your best 10 minutes of effort so far
     };
   }
@@ -133,7 +133,7 @@
     s.tickets = int(raw.tickets, 0, 1e4, 0);
     var bn = raw.bonus || {};
     var keys = function (a, n) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }).slice(0, n) : []; };
-    s.bonus = { first: bn.first === true, days: keys(bn.days, 21), weeks: keys(bn.weeks, 8) };
+    s.bonus = { first: bn.first === true, days: keys(bn.days, 21), weeks: keys(bn.weeks, 8), caps: keys(bn.caps, 21) };
     var be = raw.best || {};
     s.best = { score: typeof be.score === 'number' && be.score >= 0 && be.score <= 50 ? be.score : 0, at: int(be.at, 0, 9e15, 0) };
     var d = raw.daily || {};
@@ -257,7 +257,10 @@
     if (S.feed.length > FEED_MAX) S.feed.length = FEED_MAX;
     // Exact seconds from the watch's QR; older shapes fall back to minutes, then to the minutes of effort kept.
     var sec = typeof w.sec === 'number' && isFinite(w.sec) ? w.sec : entry.min ? entry.min * 60 : cleanEffort(w.effortByMin).length * 60;
-    var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now) };
+    // A watch workout that opened the daily capsule: the pet inside comes from the watch's own id
+    // (the phone's id is 'q' + the watch's id).
+    var capsule = w.capsule === true && typeof w.id === 'string' ? w.id.replace(/^q/, '') : null;
+    var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now, capsule) };
     // It settles the challenge only if it's real, started after Challenge was tapped, before the window
     // closed, not in the future, and carries minute-by-minute effort (older workouts without it don't count).
     // A workout with no effort at all (resting heart rate) doesn't use up the challenge either.
@@ -295,7 +298,7 @@
   // first workout of each day, the weekly goal, and beating your own best 10 minutes.
   // Days and weeks follow when the workout was done, so a late sync still counts for its own day.
   // Test-tool sample workouts pay their energy but no rewards, so they can't farm tickets or set records.
-  function workoutBonus(S, entry, mins, sec, now) {
+  function workoutBonus(S, entry, mins, sec, now, capsule) {
     var b = { energy: 0, tickets: 0, first: false, daily: 0, week: false, weekDays: 0, pb: null };
     var effort = Leaders.bestWindow(mins).score;
     b.short = !entry.demo && !entry.sample && (sec < BONUS_MIN * 60 || effort < BONUS_EFFORT);
@@ -306,6 +309,21 @@
     // workouts can't be cashed in for days and weeks that are long gone.
     if (S.tz == null) S.tz = -new Date().getTimezoneOffset(); // the first reward fixes the save's zone
     var tz = S.tz, day = rewardDay(entry.at, tz);
+    // The watch's daily capsule: one a day, opened by a bonus workout, collected within BONUS_LATE_MS.
+    // It gives exactly the pet the watch showed; it doesn't count for pity.
+    if (capsule) {
+      if (now - entry.at > BONUS_LATE_MS) b.capsuleMissed = 'late';
+      else if (S.bonus.caps.indexOf(day) >= 0) b.capsuleMissed = 'used';
+      else {
+        S.bonus.caps.unshift(day);
+        if (S.bonus.caps.length > 21) S.bonus.caps.length = 21;
+        var cp = Gacha.capsulePet(capsule), pet = look(cp.id), got = Gacha.grant(S, pet);
+        S.gacha.history.unshift({ id: cp.id, rarity: cp.rarity, isNew: got.isNew });
+        if (S.gacha.history.length > 50) S.gacha.history.length = 50;
+        capStats(S);
+        b.capsule = { id: cp.id, rarity: cp.rarity, isNew: got.isNew, rankUp: got.rankUp, shards: got.shards };
+      }
+    }
     if (now - entry.at <= BONUS_LATE_MS && S.bonus.days.indexOf(day) < 0) {
       S.bonus.days.unshift(day);
       if (S.bonus.days.length > 21) S.bonus.days.length = 21;

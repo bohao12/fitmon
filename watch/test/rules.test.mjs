@@ -64,7 +64,7 @@ test('fractions carry over: two half-energy workouts make one', () => {
 })
 
 test('saved state survives bad shapes; workouts waiting for the phone are never dropped to make room', () => {
-  assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [] })
+  assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [], capsuleDay: '' })
   let st = null
   for (let i = 0; i < MAX_WORKOUTS + 5; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: false })
   assert.equal(st.workouts.length, MAX_WORKOUTS + 5)
@@ -213,4 +213,27 @@ test('bonusReady matches the phone rule: 10+ min, effort 10+ in the best 10 min,
   assert.equal(bonusReady({ sec: 599, effortByMin: Array(10).fill(3) }), false)
   assert.equal(bonusReady({ sec: 900, effortByMin: Array(10).fill(0.9) }), false)
   assert.equal(bonusReady({ sec: 900, effortByMin: Array(10).fill(3), demo: true }), false)
+})
+
+test('daily capsule: the first bonus workout of the day carries it, and the QR says so', async () => {
+  const R = await import('../src/common/rules.js')
+  const at = new Date(2026, 11, 12, 8).getTime()
+  const w = (id, t, sec, e) => ({ id, at: t, sec, avgHr: 130, energy: 20, effortByMin: Array(Math.ceil(sec / 60)).fill(e), demo: false })
+  let st = R.addWorkout({}, w('a1', at, 300, 3))           // too short: no capsule
+  assert.equal(st.workouts[0].capsule, undefined)
+  st = R.addWorkout(st, w('a2', at + 3600e3, 900, 2))      // first bonus workout today
+  assert.equal(st.workouts[1].capsule, true); assert.equal(st.capsuleDay, R.localDay(at))
+  st = R.addWorkout(st, w('a3', at + 7200e3, 900, 3))      // second one today: no capsule
+  assert.equal(st.workouts[2].capsule, undefined)
+  st = R.addWorkout(st, w('a4', at + 86400e3, 900, 3))     // tomorrow: a new capsule
+  assert.equal(st.workouts[3].capsule, true)
+  assert.equal(R.encodeWorkout(st.workouts[1]).split('.')[6], '2')
+  assert.equal(R.encodeWorkout(st.workouts[2]).split('.')[6], '0')
+  const demo = R.addWorkout({}, Object.assign(w('d1', at, 900, 3), { demo: true }))
+  assert.equal(demo.workouts[0].capsule, undefined)
+  // Same pet every time, odds close to the phone's summon odds.
+  assert.deepEqual(R.capsulePet('abc'), R.capsulePet('abc'))
+  const n = { 1: 0, 2: 0, 3: 0 }
+  for (let i = 0; i < 20000; i++) n[R.capsulePet('id' + i).rarity]++
+  assert.ok(Math.abs(n[3] / 20000 - 0.05) < 0.01 && Math.abs(n[2] / 20000 - 0.25) < 0.02)
 })

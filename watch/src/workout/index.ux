@@ -220,6 +220,7 @@ export default {
         params: {
           energy: w.demo ? 0 : whole(w.energy),
           bonus: bonusReady(w) ? 1 : 0,
+          capsule: w.capsule ? 1 : 0, // set by addWorkout during the save (also when the save failed)
           time: clock(w.sec),
           avgHr: w.avgHr,
           unsynced: whole(res.state.unsynced),

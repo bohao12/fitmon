@@ -115,10 +115,28 @@
     });
   }
 
+  // The watch's daily capsule: the pet comes from the workout's watch id, same odds as a summon.
+  // Must give exactly what watch/src/common/rules.js capsulePet gives (a test checks they agree).
+  var CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3]];
+  function capsulePet(id) {
+    var h = 0x811c9dc5, s = 'capsule:' + String(id || ''), i;
+    for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    function next() { // mulberry32
+      h = (h + 0x6d2b79f5) | 0;
+      var t = Math.imul(h ^ (h >>> 15), h | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    var r = next(), rarity = r < 0.05 ? 3 : r < 0.30 ? 2 : 1;
+    var pool = CAPSULE_PETS.filter(function (p) { return p[1] === rarity; });
+    var pet = pool[Math.min(pool.length - 1, Math.floor(next() * pool.length))];
+    return { id: pet[0], rarity: rarity };
+  }
+
   var api = {
     COST: COST, RATES: RATES, PITY: PITY, MAX_RANK: MAX_RANK, DUP_SHARDS: DUP_SHARDS, MAXED_SHARDS: MAXED_SHARDS,
-    SHOP_PRICE: SHOP_PRICE, BASE: BASE,
-    baseStats: baseStats, summon: summon, shopBuy: shopBuy, odds: odds, grant: grant
+    SHOP_PRICE: SHOP_PRICE, BASE: BASE, CAPSULE_PETS: CAPSULE_PETS,
+    baseStats: baseStats, summon: summon, shopBuy: shopBuy, odds: odds, grant: grant, capsulePet: capsulePet
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PulseGacha = api;

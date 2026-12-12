@@ -1,7 +1,7 @@
 /*
  * Reading a workout from the watch's QR code. The format is written by watch/src/common/rules.js
  * (encodeWorkout); keep the two in step. A cross-test in watch/test checks they agree.
- *   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<demo 0|1>.<best>.<check>
+ *   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<kind 0|1|2>.<best>.<check>
  * best: the workout's best 10 minutes of effort, 2 characters a minute (effort x100, two B64 digits).
  * The code may also arrive as a link ending in #w=<code> or ?w=<code>.
  * The check only catches misreads and casual edits: anyone can read the format. Real anti-cheat needs a server.
@@ -49,8 +49,9 @@
     var check = parts.pop();
     if (checkOf(parts.join('.')) !== check) return { ok: false, reason: 'check' };
     var id = parts[1], at = num36(parts[2]), sec = num36(parts[3]), hr = num36(parts[4]), e1000 = num36(parts[5]);
-    var demo = parts[6] === '1', best = parts[7];
-    if (!/^[0-9a-z]{1,24}$/i.test(id) || !(parts[6] === '0' || parts[6] === '1')) return { ok: false, reason: 'format' };
+    // kind: 0 a workout, 1 a demo, 2 a workout that opened the watch's daily capsule.
+    var demo = parts[6] === '1', capsule = parts[6] === '2', best = parts[7];
+    if (!/^[0-9a-z]{1,24}$/i.test(id) || !/^[012]$/.test(parts[6])) return { ok: false, reason: 'format' };
     if (![at, sec, hr, e1000].every(isFinite) || best.length % 2 || best.length > WINDOW_MIN * 2) return { ok: false, reason: 'format' };
     var effort = [];
     for (var i = 0; i < best.length; i += 2) {
@@ -66,7 +67,7 @@
       ok: true,
       workout: {
         id: 'q' + id, at: at, kind: 'Workout', min: Math.round(minutes), sec: sec, hr: hr,
-        energy: demo ? 0 : energy, effortByMin: effort, demo: demo
+        energy: demo ? 0 : energy, effortByMin: effort, demo: demo, capsule: capsule
       }
     };
   }

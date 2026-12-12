@@ -106,12 +106,21 @@
     if (f.blush && e !== 'x') s.pxm(f.blush.map(function (q) { return [q[0], q[1] + hy]; }), BLUSH);
     if (f.nose) s.px(f.nose[2] || [[15, f.nose[1] + hy], [16, f.nose[1] + hy]], f.nose[0]);
     var my = f.my + hy, m = P.mouth || 'smile';
-    // f.smile: the resting mouth as [x, row offset from my] pixels (default: a small U)
-    if (m === 'smile') s.px((f.smile || [[14, 0], [17, 0], [15, 1], [16, 1]]).map(function (q) { return [q[0], my + q[1]]; }), ink);
-    else if (m === 'open') s.px([[15, my], [16, my], [15, my + 1]], ink).px([[16, my + 1]], '#ff7d9e');
-    else if (m === 'grin') s.px([[13, my], [18, my], [14, my + 1], [17, my + 1]], ink).px([[15, my + 1], [16, my + 1]], '#ff7d9e');
-    else if (m === 'flat') s.px([[15, my], [16, my]], ink);
+    // Every mouth is mirror-symmetric around the face centre (between columns 15 and 16).
+    // f.smile: the pet's own resting mouth, as MOUTHS key or [x, row offset, colour?] pixels.
+    var shape = m === 'smile' ? (typeof f.smile === 'string' ? MOUTHS[f.smile] : f.smile || MOUTHS.curve) : MOUTHS[m];
+    if (shape) shape.forEach(function (q) { s.px([[q[0], my + q[1]]], q[2] === 't' ? TONGUE : q[2] === 'w' ? TOOTH : ink); });
   }
+  var TONGUE = '#ff7d9e', TOOTH = '#ffffff';
+  var MOUTHS = {
+    // resting: a soft, wide curve (6 px across, 2 rows), no colour inside
+    curve: [[13, 0], [18, 0], [14, 1], [15, 1], [16, 1], [17, 1]],
+    // running / hurt: a small round "o"
+    open: [[15, 0], [16, 0], [14, 1], [17, 1], [15, 2], [16, 2]],
+    // cheering: a bigger, deeper curve
+    grin: [[12, 0], [19, 0], [13, 1], [18, 1], [14, 2], [15, 2], [16, 2], [17, 2]],
+    flat: [[14, 0], [15, 0], [16, 0], [17, 0]]
+  };
   function sweat(s, P) { if (P.sweat) s.px([[27, 7 + P.hy], [26, 8 + P.hy], [27, 8 + P.hy], [27, 9 + P.hy]], '#8fd6ff'); }
   function arms(s, P, lx, rx, y) {
     s.ell(lx + P.aL[0], y + P.aL[1], 1.8, 1.7, 'arm').ell(rx + P.aR[0], y + P.aR[1], 1.8, 1.7, 'arm');
@@ -140,7 +149,7 @@
       s.ell(16, 24.5, 7.6, 6, 'body').ell(16, 25.5, 4.6, 4, 'belly');
       s.ell(16, 15.6 + P.hy, 9.6, 7.6, 'head');
       feet(s, P, null, 12.5, 19.5); arms(s, P, 9.2, 22.8, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#a05a78', nose: ['#e0607f', 17], my: 19, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#9c3f5f', blush: [[9, 18], [10, 18]] });
+      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#a05a78', my: 18, smile: 'curve', ink: '#9c3f5f', blush: [[9, 18], [10, 18]] });
       sweat(s, P);
       return s;
     },
@@ -154,7 +163,7 @@
       s.ell(16, 24.5, 7.2, 6, 'body').ell(16, 25.5, 4.2, 4, 'belly');
       s.ell(16, 15.6 + P.hy, 9.8, 7.2, 'head');
       feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#3f8cff', nose: ['#ff8fae', 17], my: 19, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#3d5a80', blush: [[9, 18]] });
+      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#3f8cff', my: 18, smile: 'curve', ink: '#3d5a80', blush: [[9, 18]] });
       s.pxm([[15, 9 + P.hy], [14, 10 + P.hy]], '#76aee6');
       s.pxm([[3, 16 + P.hy], [4, 16 + P.hy], [3, 18 + P.hy], [4, 18 + P.hy]], '#20304a');
       sweat(s, P);
@@ -169,8 +178,7 @@
       s.ell(16, 15.6 + P.hy, 10.4, 8, 'head');
       s.ell(16, 19 + P.hy, 4.2, 2.9, 'muzzle');
       feet(s, P, null, 12, 20, 2.8); arms(s, P, 8.2, 23.8, 24.2);
-      face(s, P, { ex: 10, ey: 13, h: 3, iris: '#8a5a2b', nose: ['#3d2614', 17, [[15, 17 + P.hy], [16, 17 + P.hy], [15, 18 + P.hy], [16, 18 + P.hy]]], my: 20, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#7a4a26', blush: [[8, 17]] });
-      s.px([[15, 17 + P.hy]], '#8a6040'); // nose shine
+      face(s, P, { ex: 10, ey: 13, h: 3, iris: '#8a5a2b', nose: ['#3d2614', 17, [[15, 17 + P.hy], [16, 17 + P.hy]]], my: 19, smile: 'curve', ink: '#7a4a26', blush: [[8, 17]] });
       sweat(s, P);
       return s;
     },
@@ -185,7 +193,7 @@
       s.ell(16, 14.5 + P.hy, 10, 7, 'head');
       s.ell(10.5, 18.5 + P.hy, 4.2, 2.6, 'cream').ell(21.5, 18.5 + P.hy, 4.2, 2.6, 'cream').ell(16, 19 + P.hy, 3, 2.2, 'cream');
       feet(s, P, null, 12.5, 19.5, 2.3); arms(s, P, 9.8, 22.2, 24);
-      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#3e8f3a', nose: ['#2b1b24', 17], my: 19, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#8a4a30', blush: [[8, 16]] });
+      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#3e8f3a', nose: ['#2b1b24', 17], my: 19, smile: 'curve', ink: '#8a4a30', blush: [[8, 16]] });
       sweat(s, P);
       return s;
     },
@@ -199,8 +207,7 @@
       s.ell(16, 24.5, 7.4, 6, 'body').ell(16, 25.5, 4.4, 4.2, 'belly');
       s.ell(16, 14.8 + P.hy, 9.4, 7.8, 'head');
       feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.4);
-      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#1f9e74', my: 18, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#2f6b4c', blush: [[9, 17]] });
-      if (!P.mouth || P.mouth === 'smile') s.px([[17, 19 + P.hy]], '#ffffff'); // tiny fang
+      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#1f9e74', my: 18, smile: 'curve', ink: '#2f6b4c', blush: [[9, 17]] });
       s.pxm([[13, 17 + P.hy]], '#55b884');
       s.px([[13, 24], [14, 24], [15, 24], [16, 24], [17, 24], [18, 24], [13, 27], [14, 27], [15, 27], [16, 27], [17, 27], [18, 27]], '#ead79a');
       s.px([[15, 6 + P.hy], [16, 6 + P.hy], [16, 5 + P.hy]], '#3f9c70');
@@ -217,7 +224,7 @@
       s.ell(16, 24.5, 7.2, 6, 'body').ell(16, 25.5, 4.2, 4, 'belly');
       s.ell(16, 15.6 + P.hy, 9.8, 7.2, 'head');
       feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#7a4fe0', nose: ['#ff9ec4', 17], my: 19, smile: [[14, 0], [15, 1], [16, 1], [17, 0]], ink: '#5a46a0', blush: [[9, 18]] });
+      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#7a4fe0', my: 18, smile: 'curve', ink: '#5a46a0', blush: [[9, 18]] });
       var hy = P.hy;
       s.px([[15, 9 + hy], [16, 9 + hy], [14, 10 + hy], [15, 10 + hy], [16, 10 + hy], [17, 10 + hy], [15, 11 + hy], [16, 11 + hy]], '#ffd447').px([[15, 9 + hy]], '#fff2a8');
       s.pxm([[3, 16 + hy], [4, 16 + hy], [3, 18 + hy], [4, 18 + hy]], '#2c1f52');

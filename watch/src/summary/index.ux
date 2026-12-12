@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <text class="title">{{title}}</text>
-    <image class="pet" src="{{frame}}" />
+    <image class="pet" src="{{capsuleOn ? '/common/capsule.png' : frame}}" @click="openCapsule" />
     <div class="row">
       <image class="icon" src="/common/bolt.png" />
       <text class="big">+{{energy}}</text>
@@ -36,6 +36,7 @@ export default {
     demo: 0,
     saved: 1,
     bonus: 0,
+    capsule: 0,
     id: ''
   },
   private: {
@@ -45,7 +46,8 @@ export default {
     doneText: 'Done',
     sendText: 'To phone',
     note: '',
-    retrying: false
+    retrying: false,
+    capsuleOn: false
   },
   onReady() {
     // A workout long and hard enough for the phone's bonuses says so. Whether a bonus is still free today
@@ -55,6 +57,7 @@ export default {
     this.doneText = tr(this, 'summary.done', 'Done')
     this.sendText = tr(this, 'summary.send', 'To phone')
     this.retrying = false
+    this.capsuleOn = Number(this.capsule) === 1
     this.showNote()
     vibrator.vibrate({ mode: 'long' })
   },
@@ -65,6 +68,7 @@ export default {
     this.doneText = ok ? tr(this, 'summary.done', 'Done') : tr(this, 'summary.retry', 'Save again')
     if (!ok) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
     else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
+    else if (Number(this.capsule) === 1) this.note = tr(this, 'summary.capsule', 'Daily capsule! Tap it')
     else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonuses need 10 min in a heart-rate zone')
     else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy waiting for your phone')}`
   },
@@ -101,6 +105,10 @@ export default {
       if (res.ok) { this.saved = 1; this.unsynced = whole(res.state.unsynced) }
       this.showNote()
     })
+  },
+  // Today's daily capsule: open it on its own page (the phone adds the pet when it scans the workout).
+  openCapsule() {
+    if (Number(this.capsule) === 1 && this.id) router.push({ uri: 'capsule', params: { id: this.id } })
   },
   // Show this workout as a QR code for the phone (saved or not). Back from there returns here.
   send() {

@@ -145,15 +145,44 @@ export function normalizeState(raw) {
   const st = raw && typeof raw === 'object' ? raw : {}
   return {
     unsynced: typeof st.unsynced === 'number' && st.unsynced >= 0 ? st.unsynced : 0,
-    workouts: Array.isArray(st.workouts) ? st.workouts.filter(w => w && typeof w === 'object') : []
+    workouts: Array.isArray(st.workouts) ? st.workouts.filter(w => w && typeof w === 'object') : [],
+    capsuleDay: typeof st.capsuleDay === 'string' ? st.capsuleDay : ''
   }
 }
+
+// ---- daily capsule ------------------------------------------------------------------------------
+// The first workout each day that counts for bonuses earns a capsule. The pet inside comes from the
+// workout's id, so the watch can show it and the phone (phone/gacha.js capsulePet, same rule and same
+// odds as a normal summon) adds exactly the same pet when it scans the workout. Capsules don't count
+// for the phone's pity. Keep CAPSULE_PETS and capsulePet in step with phone/gacha.js.
+export const CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3]]
+export function capsulePet(id) {
+  let h = 0x811c9dc5
+  const s = 'capsule:' + String(id || '')
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  const next = () => { // mulberry32
+    h = (h + 0x6d2b79f5) | 0
+    let t = Math.imul(h ^ (h >>> 15), h | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const r = next()
+  const rarity = r < 0.05 ? 3 : r < 0.30 ? 2 : 1
+  const pool = CAPSULE_PETS.filter(p => p[1] === rarity)
+  const pet = pool[Math.min(pool.length - 1, Math.floor(next() * pool.length))]
+  return { id: pet[0], rarity }
+}
+// The watch's local day of a time, e.g. '2026-12-12'.
+export function localDay(at) { const d = new Date(at); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() }
 
 // Demo workouts are kept for the record but never add energy.
 // Workouts still waiting for the phone are never dropped to make room (up to MAX_PENDING of them);
 // sent and demo workouts are trimmed, oldest first, so at most MAX_WORKOUTS of them stay.
 export function addWorkout(raw, w) {
   const st = normalizeState(raw)
+  // Today's first bonus workout carries the daily capsule (decided once: a retried save keeps it).
+  if (!w.demo && !w.capsule && bonusReady(w) && st.capsuleDay !== localDay(w.at)) w.capsule = true
+  if (w.capsule) st.capsuleDay = localDay(w.at)
   st.workouts.push(w)
   const pending = st.workouts.filter(isPending).length
   let done = st.workouts.length - pending
@@ -175,7 +204,8 @@ export function pendingRoom(raw) { return Math.max(0, MAX_PENDING - pendingWorko
 // ---- sending workouts to the phone by QR code -------------------------------------------------
 // The watch can't reach the phone directly yet, so a finished workout is shown as a QR code and the
 // phone app scans it. Format (keep in step with phone/sync.js):
-//   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<demo 0|1>.<best>.<check>
+//   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<kind 0|1|2>.<best>.<check>
+// kind: 0 a workout, 1 a demo (no energy), 2 a workout that opened the daily capsule.
 // best: the best 10 minutes of effort (all a leader challenge uses), 2 characters a minute,
 // effort x100 (0..500) written as two B64 digits. Short and exact however long the workout was.
 // check: catches misreads and casual edits only; anyone can read this code. Real anti-cheat needs a server.
@@ -217,7 +247,7 @@ export function encodeWorkout(w) {
     return B64[v >> 6] + B64[v & 63]
   }).join('')
   const id = String(w.id || '').replace(/[^0-9a-z]/gi, '').slice(0, 24)
-  const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : 0, best].join('.')
+  const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : w.capsule ? 2 : 0, best].join('.')
   const code = body + '.' + checkOf(body)
   return SYNC_URL ? SYNC_URL + '#w=' + code : code
 }
