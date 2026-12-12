@@ -223,6 +223,11 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .yours{display:flex;align-items:center;gap:4px;font-weight:800;font-size:13px;color:#e6a100;white-space:nowrap}
 .yours svg{width:18px;height:18px;fill:#ffc531}
 .yours.wait{color:var(--violet)}
+.yours.lock{color:var(--soft);font-weight:800}
+.bot.big{background:color-mix(in srgb,var(--sun) 14%,var(--card));border-radius:14px;padding:8px;margin-bottom:6px}
+.bot.big.country{background:color-mix(in srgb,var(--violet) 14%,var(--card))}
+.crownmark svg{width:14px;height:14px;fill:#f5b400;vertical-align:-2px}
+.cities{grid-template-columns:1fr 1fr 1fr}
 .bot.mine .mini{transform:none}
 .pin.mine{border-color:#ffc531}
 .pin-crown{position:absolute;left:50%;top:-15px;transform:translateX(-50%);width:24px;height:24px}
@@ -355,6 +360,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
         <p class="note" id="ld-legend"></p>
         <div class="locrow"><button class="btn small ghost" id="loc-btn">Use my location</button>
           <label class="here"><input type="checkbox" id="here"> Test: pretend I'm there</label></div>
+        <div class="row2 tools cities"><button class="btn ghost small" data-city="1.3331,103.7423">Test: Jurong East</button><button class="btn ghost small" data-city="31.2304,121.4737">Test: Shanghai</button><button class="btn ghost small" data-city="39.9087,116.3975">Test: Beijing</button></div>
+        <div id="big-leaders"></div>
         <div id="leaders"></div>
       </div>
     </section>

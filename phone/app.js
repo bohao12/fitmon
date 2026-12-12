@@ -7,6 +7,7 @@
   const P = window.PulsePet, G = window.PulseGame, GA = window.PulseGacha, B = window.PulseBattle, L = window.PulseBattleLines, LD = window.PulseLeaders;
   const R = P.ROSTER;
   const I18N = window.PulseI18n, t = I18N ? I18N.t : (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => v && v[k] != null ? v[k] : m);
+  const ZH = !!I18N && I18N.lang === 'zh';
   const $ = id => document.getElementById(id);
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const KEY = 'pulsepal-pet';
@@ -954,6 +955,25 @@
     challengeCard();
     const here = map.pos || SAMPLE;
     map.list = LD.leadersNear(here.lat, here.lng).slice(0, 8).map(ld => G.areaLeader(S, ld));
+    // Above the stations: the region (city N/S/E/W/Central) and country leaders of where you are.
+    // You are inside both, so distance doesn't matter; they open once you lead enough areas below.
+    map.big = LD.bigLeaders(here.lat, here.lng).map(ld => G.areaLeader(S, Object.assign(ld, { distanceM: 0 })));
+    $('big-leaders').innerHTML = map.big.map(ld => {
+      const u = G.unlockOf(S, ld), open = S.challenge && S.challenge.id === ld.id, ready = !u || u.have >= u.need;
+      const title = ZH && ld.titleZh ? ld.titleZh : ld.title;
+      const what = ld.level === 'region' ? t('Region leader') : t('Country leader');
+      let btn;
+      if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
+      else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
+      else if (ready) btn = `<button class="btn small" data-leader="${ld.id}">${t('Challenge')}</button>`;
+      else btn = `<span class="yours lock">${u.have}/${u.need}</span>`;
+      const need = ld.level === 'region' ? t('Lead {n} station areas in {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have })
+        : t('Lead {n} regions of {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have });
+      const sub = ld.mine ? t('You lead {area} · your record {s}', { area: title, s: ld.record.score })
+        : `${what} · ${title} · ${t('record <b>{s}</b> · +{r}', { s: ld.record.score, r: ld.reward })}${ready ? '' : '<br>' + need}`;
+      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
+    }).join('');
+    map.big.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('leaders').innerHTML = map.list.map(ld => {
       const near = canGo(ld), open = S.challenge && S.challenge.id === ld.id;
       let btn;
@@ -969,11 +989,12 @@
     $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
     // In Singapore each MRT/LRT station is an area: say which one you are in.
     const area = LD.areaAt(here.lat, here.lng);
-    const where = area ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) + ' ' : '';
+    const reg = area && area.region ? (ZH ? area.region.zh : area.region.name) : '';
+    const where = area ? (area.codes.length ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) : t('You are in the {name} area.', { name: area.name })) + (reg ? ' ' + t('Region: {r}.', { r: reg }) : '') + ' ' : '';
     $('loc-note').textContent = where + (map.sample
       ? t('Sample area: you can challenge these leaders to try it out. Tap “Use my location” to see the real leaders around you.')
       : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M }));
-    $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') +
+    $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') + (map.big.length ? t('Lead 3 stations in a region to challenge its leader, and 2 regions to challenge the country leader. ') : '') +
       t('★ = the leader\'s tier (1 to 5): more stars, a harder record and more energy. Beat their best 10 minutes and you become the leader.');
     drawMap();
   }
@@ -1019,7 +1040,12 @@
     }
     confirmLeader = { id: '', at: 0 };
     const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample }));
-    if (!r.ok) { if (!r.failed) toast(t('Get within {m} m of {name} to challenge', { m: LD.RANGE_M, name: ld.name })); return; }
+    if (!r.ok) {
+      if (r.failed) return;
+      if (r.reason === 'locked') toast(t('Not yet: lead {need} areas below it first ({have}/{need}).', { need: r.need, have: r.have }));
+      else toast(t('Get within {m} m of {name} to challenge', { m: LD.RANGE_M, name: ld.name }));
+      return;
+    }
     render();
     $('main').scrollTop = 0;
     toast(replacing ? t('New challenge: {name} (the old one is dropped)', { name: ld.name }) : t('Challenge on! Start a workout within {h} h and beat {s}', { s: ld.record.score, h: LD.CHALLENGE_HOURS }));
@@ -1029,6 +1055,64 @@
     const ld = b && map.list.find(x => x.id === b.dataset.leader);
     if (ld) tapLeader(ld);
   });
+  $('big-leaders').addEventListener('click', e => {
+    const b = e.target.closest('button[data-leader]');
+    const ld = b && (map.big || []).find(x => x.id === b.dataset.leader);
+    if (ld) tapLeader(ld);
+  });
+
+  // ---- metro stations anywhere: asked from OpenStreetMap around you, kept on this phone ----
+  // Singapore's stations ship with the app. Elsewhere the phone asks the Overpass API once per ~10 km
+  // tile for the metro/light-rail stations within 8 km and keeps them for 30 days. No metro nearby (or
+  // no network): the 1 km grid areas are used. Only the tile's centre is sent, never your exact spot.
+  const ST_KEY = 'pulsepal-stations-', ST_DAYS = 30, stLoading = {};
+  function stationTile(lat, lng) { return (Math.round(lat * 10) / 10).toFixed(1) + '_' + (Math.round(lng * 10) / 10).toFixed(1); }
+  function useStations(rows) {
+    // In Chinese, show the Chinese station name when OpenStreetMap has one.
+    const n = LD.addStations(rows.map(r => ZH && r[2] ? [r[0], r[2], r[2], r[3], r[4]] : r));
+    if (n) leaderRows();
+  }
+  function osmRows(data) {
+    const seen = [], rows = [];
+    (data.elements || []).forEach(x => {
+      const tg = x.tags || {}, lat = x.lat != null ? x.lat : x.center && x.center.lat, lng = x.lon != null ? x.lon : x.center && x.center.lon;
+      if (!tg.name || lat == null || /construction|proposed|disused|abandoned/.test(Object.keys(tg).join(' '))) return;
+      // One area per station: platforms of other lines nearby with the same name join it.
+      if (seen.some(s => s.name === tg.name && LD.distanceM(lat, lng, s.lat, s.lng) < 500)) return;
+      seen.push({ name: tg.name, lat, lng });
+      const cjk = /[㐀-鿿]/.test(tg.name);
+      rows.push([x.type[0] + x.id, tg['name:en'] || tg.name, tg['name:zh'] || (cjk ? tg.name : ''), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5]);
+    });
+    return rows;
+  }
+  function loadStations(lat, lng) {
+    if (LD.inSingapore(lat, lng)) return;
+    const tile = stationTile(lat, lng);
+    if (stLoading[tile]) return;
+    stLoading[tile] = true;
+    try {
+      const kept = JSON.parse(localStorage.getItem(ST_KEY + tile) || 'null');
+      if (kept && Date.now() - kept.at < ST_DAYS * 864e5 && Array.isArray(kept.rows)) { useStations(kept.rows); return; }
+    } catch (e) { /* fetch again */ }
+    const [tl, tg] = tile.split('_').map(Number);
+    const q = `[out:json][timeout:25];nwr["railway"="station"]["station"~"subway|light_rail|monorail"](around:8000,${tl},${tg});out center tags;`;
+    fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error('overpass ' + r.status)))
+      .then(data => {
+        const rows = osmRows(data);
+        try { localStorage.setItem(ST_KEY + tile, JSON.stringify({ at: Date.now(), rows })); } catch (e) { /* not kept */ }
+        useStations(rows);
+      })
+      .catch(() => { stLoading[tile] = false; }); // try again next time the position moves
+  }
+  // Test tools: jump to a city to try its stations, regions and country leader.
+  document.querySelectorAll('[data-city]').forEach(b => b.addEventListener('click', () => {
+    const [lat, lng] = b.dataset.city.split(',').map(Number);
+    map.pos = { lat, lng }; map.sample = false; map.pretend = true; $('here').checked = true;
+    loadStations(lat, lng);
+    leaderRows();
+    if (map.leaflet) map.leaflet.setView([lat, lng], 14);
+  }));
   // One position watch at a time. If location fails or is turned off, it stops and the sample area returns.
   let locWatch = null;
   $('loc-btn').addEventListener('click', () => {
@@ -1040,6 +1124,7 @@
       map.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
       map.sample = false;
       $('loc-btn').textContent = t('Following you');
+      loadStations(map.pos.lat, map.pos.lng);
       leaderRows();
       if (first && map.leaflet) map.leaflet.setView([map.pos.lat, map.pos.lng], 15);
     }, () => {

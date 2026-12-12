@@ -29,6 +29,47 @@
   // Singapore, roughly: inside this box the areas are MRT/LRT stations.
   var SG = { s: 1.15, n: 1.48, w: 103.59, e: 104.1 };
   var STATIONS = root && root.PulseStations ? root.PulseStations : (typeof require === 'function' ? require('./stations.js') : []);
+  // Stations found at run time outside the built-in list (the phone asks OpenStreetMap for the metro
+  // stations around you and adds them here with addStations). Same row shape as STATIONS.
+  var EXTRA = [], EXTRA_IDS = {};
+  var STATION_AREA_M = 3000;
+  var STATION_LIST_M = 6000; // stations listed around you: up to NEAR_STATIONS within this distance // farther than this from every station: the 1 km grid is used instead
+
+  // Bigger areas above the stations: each city splits into Central, North, East, South and West around
+  // its centre, and each country has one top leader.
+  // Row: [key, English, Chinese, country key, country English, country Chinese, lat, lng, central radius km]
+  var CITIES = [
+    ['SG', 'Singapore', '新加坡', 'SG', 'Singapore', '新加坡', 1.3100, 103.8300, 7], // ~URA Central Region (Queenstown, Toa Payoh, Marina Bay)
+    ['BJ', 'Beijing', '北京', 'CN', 'China', '中国', 39.9087, 116.3975, 8],
+    ['SH', 'Shanghai', '上海', 'CN', 'China', '中国', 31.2304, 121.4737, 8],
+    ['GZ', 'Guangzhou', '广州', 'CN', 'China', '中国', 23.1291, 113.2644, 7],
+    ['SZ', 'Shenzhen', '深圳', 'CN', 'China', '中国', 22.5431, 114.0579, 7],
+    ['CD', 'Chengdu', '成都', 'CN', 'China', '中国', 30.6586, 104.0647, 7],
+    ['CQ', 'Chongqing', '重庆', 'CN', 'China', '中国', 29.5630, 106.5516, 7],
+    ['WH', 'Wuhan', '武汉', 'CN', 'China', '中国', 30.5928, 114.3055, 7],
+    ['HZ', 'Hangzhou', '杭州', 'CN', 'China', '中国', 30.2741, 120.1551, 7],
+    ['NJ', 'Nanjing', '南京', 'CN', 'China', '中国', 32.0603, 118.7969, 7],
+    ['XA', 'Xi’an', '西安', 'CN', 'China', '中国', 34.2610, 108.9423, 6],
+    ['TJ', 'Tianjin', '天津', 'CN', 'China', '中国', 39.1252, 117.1903, 7],
+    ['SU', 'Suzhou', '苏州', 'CN', 'China', '中国', 31.2989, 120.5853, 6],
+    ['CS', 'Changsha', '长沙', 'CN', 'China', '中国', 28.1960, 112.9724, 6],
+    ['ZZ', 'Zhengzhou', '郑州', 'CN', 'China', '中国', 34.7466, 113.6254, 6],
+    ['QD', 'Qingdao', '青岛', 'CN', 'China', '中国', 36.0671, 120.3826, 6],
+    ['SY', 'Shenyang', '沈阳', 'CN', 'China', '中国', 41.8057, 123.4315, 6],
+    ['KM', 'Kunming', '昆明', 'CN', 'China', '中国', 25.0389, 102.7183, 6],
+    ['XM', 'Xiamen', '厦门', 'CN', 'China', '中国', 24.4798, 118.0894, 5],
+    ['HF', 'Hefei', '合肥', 'CN', 'China', '中国', 31.8206, 117.2272, 6],
+    ['FZ', 'Fuzhou', '福州', 'CN', 'China', '中国', 26.0745, 119.2965, 5],
+    ['NN', 'Nanning', '南宁', 'CN', 'China', '中国', 22.8170, 108.3665, 5],
+    ['DL', 'Dalian', '大连', 'CN', 'China', '中国', 38.9140, 121.6147, 6],
+    ['HRB', 'Harbin', '哈尔滨', 'CN', 'China', '中国', 45.8038, 126.5350, 6]
+  ];
+  var CITY_RANGE_KM = 70; // farther than this from every city centre: no region or country leader
+  var DIRS = { C: ['Central', '中区'], N: ['North', '北区'], E: ['East', '东区'], S: ['South', '南区'], W: ['West', '西区'] };
+  // Region and country leaders hold far harder records (10 minutes averaging about zone 4) and pay more.
+  // You can challenge one only after leading enough of the areas below it.
+  var REGION_TIER = { tier: 5, total: 64, score: 38, reward: 200, need: 3 };   // lead 3 stations in it
+  var COUNTRY_TIER = { tier: 5, total: 76, score: 43, reward: 500, need: 2 };  // lead 2 of its regions
   var SPAWN = 0.6;   // share of cells that hold a leader
   var WINDOW_MIN = 10;               // leader fights compare the best 10 minutes of effort
   var EFFORT_PER_MIN = [0, 1, 2, 3, 4, 5]; // per heart-rate zone; same as watch/src/common/rules.js
@@ -113,20 +154,86 @@
     L.id = 'S_' + codes[0];
     L.lat = row[3]; L.lng = row[4];
     L.station = row[1]; L.codes = codes;
-    L.title = row[1] + ' · ' + codes.join(' ');
+    // OSM ids (n123) aren't line codes: show just the station name for those.
+    var shown = codes.filter(function (c) { return !/^[nwr]\d+$/.test(c); });
+    L.title = row[1] + (shown.length ? ' · ' + shown.join(' ') : '');
+    L.level = 'station';
+    var reg = regionAt(row[3], row[4]);
+    if (reg) { L.region = reg.id; L.country = reg.country; }
     return L;
   }
   function inSingapore(lat, lng) { return lat >= SG.s && lat <= SG.n && lng >= SG.w && lng <= SG.e && STATIONS.length > 0; }
-  // The station area you are in: the nearest station (null outside Singapore).
+  // The station area you are in: the nearest station within STATION_AREA_M (null if none is that close).
   function areaAt(lat, lng) {
-    if (!inSingapore(lat, lng)) return null;
-    var best = null, bd = Infinity;
-    STATIONS.forEach(function (row) { var d = distanceM(lat, lng, row[3], row[4]); if (d < bd) { bd = d; best = row; } });
-    return best ? { id: 'S_' + best[0].split('/')[0], name: best[1], codes: best[0].split('/'), distanceM: Math.round(bd) } : null;
+    var near = nearestStations(lat, lng, 1)[0];
+    if (!near || near.d > STATION_AREA_M) return null;
+    var row = near.row, codes = row[0].split('/');
+    return {
+      id: 'S_' + codes[0], name: row[1], codes: codes.filter(function (c) { return !/^[nwr]\d+$/.test(c); }),
+      distanceM: Math.round(near.d), region: regionAt(row[3], row[4])
+    };
   }
-  // boost: extra tiers (an interchange's extra lines), capped at the top tier.
-  function makeLeader(r, boost) {
-    var t0 = pickWeighted(r, TIERS, 'weight'), t = TIERS[Math.min(TIERS.length - 1, t0.tier - 1 + (boost || 0))];
+  // ---- regions and countries ------------------------------------------------------------------
+  function cityAt(lat, lng) {
+    var best = null, bd = Infinity;
+    CITIES.forEach(function (c) { var d = distanceM(lat, lng, c[6], c[7]); if (d < bd) { bd = d; best = c; } });
+    return best && bd <= CITY_RANGE_KM * 1000 ? { city: best, km: bd / 1000 } : null;
+  }
+  // The region a point is in: Central within the city's central radius, else the compass side.
+  function regionAt(lat, lng) {
+    var hit = cityAt(lat, lng);
+    if (!hit) return null;
+    var c = hit.city, dir;
+    if (hit.km <= c[8]) dir = 'C';
+    else {
+      var dy = lat - c[6], dx = (lng - c[7]) * Math.cos(c[6] * Math.PI / 180);
+      dir = Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? 'N' : 'S') : (dx > 0 ? 'E' : 'W');
+    }
+    return {
+      id: 'R_' + c[0] + '_' + dir, city: c[0], dir: dir, country: 'C_' + c[3],
+      name: c[1] + ' ' + DIRS[dir][0], zh: c[2] + DIRS[dir][1],
+      countryName: c[4], countryZh: c[5], lat: c[6], lng: c[7]
+    };
+  }
+  function regionLeader(reg) {
+    var L = makeLeader(rng(textSeed('region:' + reg.id)), 0, REGION_TIER);
+    L.id = reg.id; L.level = 'region'; L.region = reg.id; L.country = reg.country;
+    L.lat = reg.lat; L.lng = reg.lng; L.title = reg.name; L.titleZh = reg.zh; L.need = REGION_TIER.need;
+    return L;
+  }
+  function countryLeader(reg) {
+    var L = makeLeader(rng(textSeed('country:' + reg.country)), 0, COUNTRY_TIER);
+    L.id = reg.country; L.level = 'country'; L.country = reg.country;
+    L.lat = reg.lat; L.lng = reg.lng; L.title = reg.countryName; L.titleZh = reg.countryZh; L.need = COUNTRY_TIER.need;
+    return L;
+  }
+  // The region and country leaders above the place you are: [region leader, country leader] or [].
+  function bigLeaders(lat, lng) {
+    var reg = regionAt(lat, lng);
+    return reg ? [regionLeader(reg), countryLeader(reg)] : [];
+  }
+
+  // Stations found at run time (from OpenStreetMap). Rows: [code, English name, Chinese name, lat, lng].
+  // A station without a line code gets its OSM id as code (n123, w45), so its area id is S_n123.
+  function addStations(rows) {
+    var added = 0;
+    (rows || []).forEach(function (row) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string' || !isFinite(row[3]) || !isFinite(row[4])) return;
+      var id = row[0].split('/')[0];
+      if (EXTRA_IDS[id] || STATIONS.some(function (r) { return r[0].split('/')[0] === id; })) return;
+      EXTRA_IDS[id] = true; EXTRA.push(row); added++;
+    });
+    return added;
+  }
+  function allStations() { return EXTRA.length ? STATIONS.concat(EXTRA) : STATIONS; }
+  function nearestStations(lat, lng, n) {
+    return allStations().map(function (row) { return { row: row, d: distanceM(lat, lng, row[3], row[4]) }; })
+      .sort(function (a, b) { return a.d - b.d; }).slice(0, n);
+  }
+
+  // boost: extra tiers (an interchange's extra lines), capped at the top tier. fixed: a set tier (region, country).
+  function makeLeader(r, boost, fixed) {
+    var t0 = pickWeighted(r, TIERS, 'weight'), t = fixed || TIERS[Math.min(TIERS.length - 1, t0.tier - 1 + (boost || 0))];
     var p = pickWeighted(r, PETS.filter(function (x) { return x.minTier <= t.tier; }), 'w');
     var sum = p.shape[0] + p.shape[1] + p.shape[2];
     var stats = {
@@ -160,10 +267,9 @@
   }
 
   function leadersNear(lat, lng) {
-    if (inSingapore(lat, lng)) {
-      return STATIONS.map(function (row) { return { row: row, d: distanceM(lat, lng, row[3], row[4]) }; })
-        .sort(function (a, b) { return a.d - b.d; }).slice(0, NEAR_STATIONS)
-        .map(function (x) { var L = leaderAtStation(x.row); L.distanceM = Math.round(x.d); return L; });
+    var near = nearestStations(lat, lng, NEAR_STATIONS).filter(function (x, i) { return i === 0 || x.d <= STATION_LIST_M; });
+    if (near.length && near[0].d <= STATION_AREA_M) {
+      return near.map(function (x) { var L = leaderAtStation(x.row); L.distanceM = Math.round(x.d); return L; });
     }
     var cx = Math.floor(lng / CELL), cy = Math.floor(lat / CELL), out = [];
     for (var dy = -RADIUS; dy <= RADIUS; dy++) {
@@ -243,7 +349,10 @@
   var api = {
     CELL: CELL, RANGE_M: RANGE_M, TIERS: TIERS, WINDOW_MIN: WINDOW_MIN, EFFORT_PER_MIN: EFFORT_PER_MIN, CHALLENGE_HOURS: CHALLENGE_HOURS,
     leadersNear: leadersNear, leaderInCell: leaderInCell, leaderAtStation: leaderAtStation, areaAt: areaAt, inSingapore: inSingapore,
-    STATIONS: STATIONS, distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
+    STATIONS: STATIONS, CITIES: CITIES, DIRS: DIRS, REGION_TIER: REGION_TIER, COUNTRY_TIER: COUNTRY_TIER,
+    regionAt: regionAt, bigLeaders: bigLeaders, regionLeader: regionLeader, countryLeader: countryLeader,
+    addStations: addStations, allStations: allStations,
+    distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
     bestWindow: bestWindow, duel: duel,
     LINES: LINES, TITLES: TITLES // display text, swapped in place by the phone's translations
   };

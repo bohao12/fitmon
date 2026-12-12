@@ -662,3 +662,45 @@ test('watch capsule: the phone adds exactly the pet the watch showed, once a day
   assert.equal(Game.addWorkout(S, old, Date.now()).bonus.capsuleMissed, 'late');
   assert.deepEqual(Game.sanitize(JSON.parse(JSON.stringify(S))).bonus.caps, S.bonus.caps);
 });
+
+test('area levels: stations -> region (N/S/E/W/Central) -> country', () => {
+  assert.equal(Leaders.regionAt(1.3331, 103.7423).id, 'R_SG_W');  // Jurong East
+  assert.equal(Leaders.regionAt(1.3532, 103.9452).id, 'R_SG_E');  // Tampines
+  assert.equal(Leaders.regionAt(1.2966, 103.7764).id, 'R_SG_C');  // NUS
+  assert.equal(Leaders.regionAt(31.2304, 121.4737).id, 'R_SH_C'); // Shanghai People's Square
+  assert.equal(Leaders.regionAt(39.99, 116.31).id, 'R_BJ_N');     // Beijing, Haidian
+  assert.equal(Leaders.regionAt(51.5, -0.12), null);
+  const t0 = Date.now(), S = Game.newSave();
+  const [region, country] = Leaders.bigLeaders(1.3331, 103.7423);
+  assert.equal(region.id, 'R_SG_W'); assert.equal(country.id, 'C_SG');
+  assert.ok(region.record.score > 36 && country.record.score > region.record.score, 'harder records up the ladder');
+  assert.equal(Game.startChallenge(S, region, { here: true, now: t0 }).reason, 'locked');
+  // Win three West stations, then the West region opens.
+  const west = Leaders.leadersNear(1.3331, 103.7423).filter(L => L.region === 'R_SG_W').slice(0, 3);
+  assert.equal(west.length, 3);
+  let n = 0;
+  const win = L => {
+    assert.ok(Game.startChallenge(S, L, { here: true, now: t0 }).ok, L.id);
+    const r = Game.addWorkout(S, Object.assign(workoutAt(t0 + 1000, 15, 5, 'lv' + n++), { sec: 900 }), t0 + 60000);
+    assert.ok(r.duel && r.duel.won, L.id);
+  };
+  west.forEach(win);
+  assert.deepEqual(Game.unlockOf(S, region), { need: 3, have: 3 });
+  win(region);
+  assert.equal(S.areas.R_SG_W.country, 'C_SG');
+  assert.deepEqual(Game.unlockOf(S, country), { need: 2, have: 1 });
+  assert.equal(Game.startChallenge(S, country, { here: true, now: t0 }).reason, 'locked');
+  // Areas, regions and countries survive a reload.
+  const back = Game.sanitize(JSON.parse(JSON.stringify(S)));
+  assert.equal(back.areas.R_SG_W.region, 'R_SG_W'); assert.equal(back.areas[west[0].id].region, 'R_SG_W');
+});
+
+test('stations found at run time (any city) become areas', () => {
+  Leaders.addStations([['n468916502', 'East Nanjing Road', '南京东路', 31.2381, 121.4787], ['bad'], null]);
+  const near = Leaders.leadersNear(31.2304, 121.4737);
+  assert.equal(near[0].id, 'S_n468916502'); assert.equal(near[0].region, 'R_SH_C');
+  assert.ok(near.every(L => L.distanceM <= 6000), 'no far-away stations listed');
+  const S = Game.newSave(), t0 = Date.now();
+  assert.ok(Game.startChallenge(S, near[0], { here: true, now: t0 }).ok);
+  assert.equal(Game.sanitize(JSON.parse(JSON.stringify(S))).challenge.id, 'S_n468916502');
+});

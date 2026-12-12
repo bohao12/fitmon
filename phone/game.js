@@ -121,6 +121,7 @@
         id: c.id, name: typeof c.name === 'string' ? c.name.slice(0, 40) : 'Leader', pet: c.pet, tier: int(c.tier, 1, 5, 1),
         reward: int(c.reward, 0, 1000, 0), since: since, record: cleanRecord(c.record && typeof c.record === 'object' ? c.record : {})
       };
+      placeOf(c, s.challenge);
     }
     // Older saves kept plain id strings with no start time: those move to seenOld and stay for good.
     if (Array.isArray(raw.seenOld)) s.seenOld = raw.seenOld.filter(function (x) { return typeof x === 'string'; }).slice(0, SEEN_MAX);
@@ -141,8 +142,16 @@
     return s;
   }
 
-  // Grid areas (L<x>_<y>) and Singapore MRT/LRT station areas (S_<first line code>, e.g. S_CC24).
-  var AREA_ID = /^(L-?\d+_-?\d+|S_[A-Z]{2,3}\d{1,3}[A-Z]?)$/;
+  // Area ids: grid areas (L<x>_<y>), station areas (S_<first line code>, e.g. S_CC24, or S_<OSM id>,
+  // e.g. S_n468916502), regions (R_<city>_<C|N|E|S|W>, e.g. R_SG_E) and countries (C_<code>, e.g. C_SG).
+  var REGION_ID = /^R_[A-Z]{2,3}_[CNESW]$/, COUNTRY_ID = /^C_[A-Z]{2}$/;
+  var AREA_ID = /^(L-?\d+_-?\d+|S_(?:[A-Z]{2,3}\d{1,3}[A-Z]?|[nwr]\d{1,12})|R_[A-Z]{2,3}_[CNESW]|C_[A-Z]{2})$/;
+  // Which region and country an area or challenge belongs to (kept only when well formed).
+  function placeOf(src, out) {
+    if (src && REGION_ID.test(src.region)) out.region = src.region;
+    if (src && COUNTRY_ID.test(src.country)) out.country = src.country;
+    return out;
+  }
   function cleanEffort(arr) {
     return (Array.isArray(arr) ? arr : []).slice(0, 240).map(function (x) {
       x = Number(x); return isFinite(x) && x > 0 ? Math.min(5, Math.round(x * 100) / 100) : 0;
@@ -150,7 +159,7 @@
   }
   function cleanRecord(r) {
     var mins = cleanEffort(r.effortByMin);
-    return { at: int(r.at, 0, 9e15, 0), effortByMin: mins, score: Leaders.bestWindow(mins).score, from: typeof r.from === 'string' ? r.from.slice(0, 40) : '' };
+    return placeOf(r, { at: int(r.at, 0, 9e15, 0), effortByMin: mins, score: Leaders.bestWindow(mins).score, from: typeof r.from === 'string' ? r.from.slice(0, 40) : '' });
   }
 
   function level(st) { return Math.floor((st.sta + st.pow + st.spd) / 4); }
@@ -371,16 +380,29 @@
     return Object.assign({}, L, { mine: true, name: 'You', pet: S.partner, record: { effortByMin: a.effortByMin, score: a.score } });
   }
 
+  // A region leader needs REGION_TIER.need station areas led in that region; a country leader needs
+  // COUNTRY_TIER.need regions led in that country. Null for station and grid leaders (always open).
+  function unlockOf(S, L) {
+    if (!L || typeof L.id !== 'string') return null;
+    var ids = Object.keys(S.areas);
+    if (REGION_ID.test(L.id)) return { need: Leaders.REGION_TIER.need, have: ids.filter(function (k) { return /^S_/.test(k) && S.areas[k].region === L.id; }).length };
+    if (COUNTRY_ID.test(L.id)) return { need: Leaders.COUNTRY_TIER.need, have: ids.filter(function (k) { return REGION_ID.test(k) && S.areas[k].country === L.id; }).length };
+    return null;
+  }
+
   // Step 1: tap Challenge near the leader. Step 2: do a fresh workout within CHALLENGE_HOURS.
   function startChallenge(S, L, opts) {
     opts = opts || {};
     if (!L || !L.id || !AREA_ID.test(L.id)) return { ok: false, reason: 'unknown' };
     if (S.areas[L.id]) return { ok: false, reason: 'mine' };
+    // Region and country leaders open up once you lead enough of the areas below them.
+    var u = unlockOf(S, L);
+    if (u && u.have < u.need) return { ok: false, reason: 'locked', have: u.have, need: u.need };
     if (!opts.here && !Leaders.canChallenge(L)) return { ok: false, reason: 'far', distanceM: L.distanceM };
-    S.challenge = {
+    S.challenge = placeOf(L, {
       id: L.id, name: L.name, pet: L.pet, tier: L.tier, reward: L.reward,
       since: opts.now || Date.now(), record: cleanRecord(L.record || {})
-    };
+    });
     return { ok: true, challenge: S.challenge };
   }
   // Open = you can still start the workout. After that the challenge waits LATE_SYNC_MS for a late sync.
@@ -403,7 +425,7 @@
       S.leaders.wins++;
       reward = c.reward;
       S.energy += reward;
-      S.areas[c.id] = { at: at, effortByMin: myEffort.slice(0, 240), score: d.mine.score, from: c.name };
+      S.areas[c.id] = placeOf(c, { at: at, effortByMin: myEffort.slice(0, 240), score: d.mine.score, from: c.name });
     } else S.leaders.losses++;
     S.challenge = null;
     return { won: d.won, mine: d.mine, theirs: d.theirs, events: d.events, reward: reward, leader: c };
@@ -472,7 +494,7 @@
     addWorkout: addWorkout, sampleWorkout: sampleWorkout, weekDays: weekDays, weekKey: weekKey,
     botSpec: botSpec, botUnlocked: botUnlocked, startBotFight: startBotFight, finishBotFight: finishBotFight, abandonedFight: abandonedFight,
     fightBot: fightBot, winChance: winChance,
-    areaLeader: areaLeader, startChallenge: startChallenge, challengeOpen: challengeOpen, challengeStale: challengeStale, cancelChallenge: cancelChallenge
+    areaLeader: areaLeader, unlockOf: unlockOf, startChallenge: startChallenge, challengeOpen: challengeOpen, challengeStale: challengeStale, cancelChallenge: cancelChallenge
   };
   if (node) module.exports = api;
   else root.PulseGame = api;
