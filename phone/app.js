@@ -956,16 +956,21 @@
       if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
       else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
       else btn = `<button class="btn small${near ? '' : ' ghost'}" data-leader="${ld.id}">${near ? t('Challenge') : t('Go there')}</button>`;
-      let sub = ld.mine ? t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
+      let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
       // Your own best 10 minutes next to their record, so you know which leaders you can already beat.
       if (!ld.mine && S.best.score) sub += ` · <span class="chance ${S.best.score > ld.record.score ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
       return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
     }).join('');
     map.list.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
-    $('loc-note').textContent = map.sample
+    // In Singapore each MRT/LRT station is an area: say which one you are in.
+    const area = LD.areaAt(here.lat, here.lng);
+    const where = area ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) + ' ' : '';
+    $('loc-note').textContent = where + (map.sample
       ? t('Sample area: you can challenge these leaders to try it out. Tap “Use my location” to see the real leaders around you.')
-      : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M });
+      : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M }));
+    $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') +
+      t('★ = the leader\'s tier (1 to 5): more stars, a harder record and more energy. Beat their best 10 minutes and you become the leader.');
     drawMap();
   }
   function pinHtml(ld, near) {

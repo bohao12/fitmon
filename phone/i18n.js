@@ -162,6 +162,8 @@
     'Cheer with your partner': '和搭档一起加油', 'Your partner, training': '你的搭档正在训练',
     'vs {bot} on Auto: {pet} {a}, {partner} {b}.': '自动对战 {bot}：{pet} {a}，{partner} {b}。',
     'Close replay': '关闭回放', 'Skip to result': '直接看结果',
+    'You are in the {name} area ({codes}).': '你在{name}区域（{codes}）。', 'Each MRT/LRT station is an area. ': '每个地铁/轻轨站都是一个区域。',
+    '★ = the leader\'s tier (1 to 5): more stars, a harder record and more energy. Beat their best 10 minutes and you become the leader.': '★ = 霸主等级（1 到 5）：星越多，纪录越难，奖励能量越多。超过他最好的 10 分钟，你就成为新霸主。',
     'No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.': '没有心率强度，不能用来挑战霸主。挑战仍然有效。',
     'No bonus this time': '这次没有奖励', '{a} of {b}:00 long': '时长 {a} / {b}:00', 'effort {a} of {b}': '强度 {a} / {b}',
     'Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.': '不到 {m} 分钟，不能用来挑战霸主。挑战仍然有效。',
@@ -236,6 +238,9 @@
       Object.keys(DATA_ZH.attack).forEach(function (k) { L.attack[k] = DATA_ZH.attack[k]; });
     }
     if (LD && LD.TITLES) DATA_ZH.leaderTitles.forEach(function (s, i) { if (i < LD.TITLES.length) LD.TITLES[i] = s; });
+    // MRT/LRT stations carry their own Chinese names.
+    var ST = root.PulseStations;
+    if (ST) ST.forEach(function (row) { if (row[2]) row[1] = row[2]; });
     if (LD && LD.LINES) DATA_ZH.leaderLines.forEach(function (z, i) { if (LD.LINES[i]) { LD.LINES[i].intro = z[0]; LD.LINES[i].win = z[1]; LD.LINES[i].lose = z[2]; } });
   }
 

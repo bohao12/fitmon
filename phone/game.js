@@ -141,7 +141,8 @@
     return s;
   }
 
-  var AREA_ID = /^L-?\d+_-?\d+$/;
+  // Grid areas (L<x>_<y>) and Singapore MRT/LRT station areas (S_<first line code>, e.g. S_CC24).
+  var AREA_ID = /^(L-?\d+_-?\d+|S_[A-Z]{2,3}\d{1,3}[A-Z]?)$/;
   function cleanEffort(arr) {
     return (Array.isArray(arr) ? arr : []).slice(0, 240).map(function (x) {
       x = Number(x); return isFinite(x) && x > 0 ? Math.min(5, Math.round(x * 100) / 100) : 0;

@@ -611,3 +611,31 @@ test('1d round 4: a workout under 10 minutes leaves the leader challenge open', 
   const r3 = Game.addWorkout(T, { id: 'qr', at: t0 + 1000, sec: 900, energy: 0, effortByMin: Array(15).fill(0) }, t0 + 60000);
   assert.equal(r3.duel, null); assert.equal(r3.challengeWaits, 'rest'); assert.ok(T.challenge);
 });
+
+test('Singapore: every MRT/LRT station is an area with a fixed leader', () => {
+  const near = Leaders.leadersNear(1.2966, 103.7764); // NUS
+  assert.equal(near[0].id, 'S_CC24'); assert.equal(near[0].station, 'Kent Ridge');
+  assert.ok(near.every(L => /^S_/.test(L.id) && L.tier >= 1 && L.tier <= 5));
+  assert.deepEqual(near.map(L => L.distanceM), near.map(L => L.distanceM).slice().sort((a, b) => a - b));
+  assert.deepEqual(Leaders.leadersNear(1.2966, 103.7764)[0], near[0], 'same leader every time');
+  assert.equal(Leaders.areaAt(1.2935, 103.7846).name, 'Kent Ridge');
+  assert.equal(Leaders.areaAt(51.5, -0.12), null);
+  // Interchanges are a tier higher per extra line (Dhoby Ghaut has three lines).
+  const dg = Leaders.leaderAtStation(Leaders.STATIONS.find(r => r[1] === 'Dhoby Ghaut'));
+  assert.ok(dg.tier >= 3);
+  // Outside Singapore the grid areas still work.
+  assert.ok(Leaders.leadersNear(51.5, -0.12).every(L => /^L/.test(L.id)));
+});
+
+test('a station area can be challenged, won, saved and reloaded', () => {
+  const S = Game.newSave(), t0 = Date.now(), L = Leaders.leadersNear(1.2966, 103.7764)[0];
+  assert.ok(Game.startChallenge(S, L, { here: true, now: t0 }).ok);
+  const r = Game.addWorkout(S, Object.assign(workoutAt(t0 + 1000, 15, 5, 'st1'), { sec: 900 }), t0 + 60000);
+  assert.ok(r.duel && r.duel.won);
+  const back = Game.sanitize(JSON.parse(JSON.stringify(S)));
+  assert.ok(back.areas.S_CC24, 'station area kept after reload');
+  assert.equal(Game.areaLeader(back, L).mine, true);
+  // A saved challenge on a station survives a reload too.
+  const T = Game.newSave(); Game.startChallenge(T, Leaders.leadersNear(1.2966, 103.7764)[1], { here: true, now: t0 });
+  assert.equal(Game.sanitize(JSON.parse(JSON.stringify(T))).challenge.id, T.challenge.id);
+});

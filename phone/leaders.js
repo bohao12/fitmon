@@ -1,8 +1,12 @@
 /*
- * FitMon area leaders. The world is cut into a grid of areas about 1 km wide. An area's leader is a
- * player who defends it with one uploaded workout. To take the area you challenge them on the spot,
+ * FitMon area leaders. In Singapore every MRT/LRT station is an area (the station nearest you is the
+ * area you are in). Elsewhere the world is cut into a grid of areas about 1 km wide. An area's leader is
+ * a player who defends it with one uploaded workout. To take the area you challenge them on the spot,
  * then do a fresh workout: if your best 10 minutes of effort beat theirs, you become the leader and
  * your workout is the record the next challenger must beat.
+ *
+ * Stars (tier 1-5): how strong the leader is. Higher tiers hold a harder record and pay more energy.
+ * Interchange stations are a tier higher for every extra line.
  *
  * Until the server exists, each area's first leader is generated from the area's own seed, so everyone
  * sees the same leaders in the same places.
@@ -20,7 +24,11 @@
 
   var CELL = 0.01;   // degrees, ~1.1 km north-south
   var RADIUS = 2;    // cells around yours to look in
-  var RANGE_M = 150; // how close you must be to challenge
+  var RANGE_M = 250; // how close you must be to challenge (stations are big, so a little generous)
+  var NEAR_STATIONS = 10; // stations listed around you
+  // Singapore, roughly: inside this box the areas are MRT/LRT stations.
+  var SG = { s: 1.15, n: 1.48, w: 103.59, e: 104.1 };
+  var STATIONS = root && root.PulseStations ? root.PulseStations : (typeof require === 'function' ? require('./stations.js') : []);
   var SPAWN = 0.6;   // share of cells that hold a leader
   var WINDOW_MIN = 10;               // leader fights compare the best 10 minutes of effort
   var EFFORT_PER_MIN = [0, 1, 2, 3, 4, 5]; // per heart-rate zone; same as watch/src/common/rules.js
@@ -85,7 +93,40 @@
   function leaderInCell(cx, cy) {
     var r = rng(cellSeed(cx, cy));
     if (r() >= SPAWN) return null;
-    var t = pickWeighted(r, TIERS, 'weight');
+    var L = makeLeader(r, 0);
+    L.id = 'L' + cx + '_' + cy;
+    L.lat = (cy + 0.15 + 0.7 * r()) * CELL;
+    L.lng = (cx + 0.15 + 0.7 * r()) * CELL;
+    return L;
+  }
+  // A string's seed (FNV-1a), so a station's leader stays the same for everyone.
+  function textSeed(s) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h | 0;
+  }
+  // Station row -> its leader. Id S_<first code>, e.g. S_CC24; the leader stands at the station.
+  function leaderAtStation(row) {
+    var codes = row[0].split('/');
+    var r = rng(textSeed('mrt:' + codes[0]));
+    var L = makeLeader(r, codes.length - 1);
+    L.id = 'S_' + codes[0];
+    L.lat = row[3]; L.lng = row[4];
+    L.station = row[1]; L.codes = codes;
+    L.title = row[1] + ' · ' + codes.join(' ');
+    return L;
+  }
+  function inSingapore(lat, lng) { return lat >= SG.s && lat <= SG.n && lng >= SG.w && lng <= SG.e && STATIONS.length > 0; }
+  // The station area you are in: the nearest station (null outside Singapore).
+  function areaAt(lat, lng) {
+    if (!inSingapore(lat, lng)) return null;
+    var best = null, bd = Infinity;
+    STATIONS.forEach(function (row) { var d = distanceM(lat, lng, row[3], row[4]); if (d < bd) { bd = d; best = row; } });
+    return best ? { id: 'S_' + best[0].split('/')[0], name: best[1], codes: best[0].split('/'), distanceM: Math.round(bd) } : null;
+  }
+  // boost: extra tiers (an interchange's extra lines), capped at the top tier.
+  function makeLeader(r, boost) {
+    var t0 = pickWeighted(r, TIERS, 'weight'), t = TIERS[Math.min(TIERS.length - 1, t0.tier - 1 + (boost || 0))];
     var p = pickWeighted(r, PETS.filter(function (x) { return x.minTier <= t.tier; }), 'w');
     var sum = p.shape[0] + p.shape[1] + p.shape[2];
     var stats = {
@@ -101,10 +142,9 @@
       mins.push(Math.round(Math.max(0, Math.min(5, e)) * 100) / 100);
     }
     return {
-      id: 'L' + cx + '_' + cy,
+      id: '',
       record: { effortByMin: mins, score: bestWindow(mins).score, min: n },
-      lat: (cy + 0.15 + 0.7 * r()) * CELL,
-      lng: (cx + 0.15 + 0.7 * r()) * CELL,
+      lat: 0, lng: 0,
       name: FIRST[Math.floor(r() * FIRST.length)],
       title: TITLES[Math.floor(r() * TITLES.length)],
       tier: t.tier, reward: t.reward, pet: p.pet, stats: stats,
@@ -120,6 +160,11 @@
   }
 
   function leadersNear(lat, lng) {
+    if (inSingapore(lat, lng)) {
+      return STATIONS.map(function (row) { return { row: row, d: distanceM(lat, lng, row[3], row[4]) }; })
+        .sort(function (a, b) { return a.d - b.d; }).slice(0, NEAR_STATIONS)
+        .map(function (x) { var L = leaderAtStation(x.row); L.distanceM = Math.round(x.d); return L; });
+    }
     var cx = Math.floor(lng / CELL), cy = Math.floor(lat / CELL), out = [];
     for (var dy = -RADIUS; dy <= RADIUS; dy++) {
       for (var dx = -RADIUS; dx <= RADIUS; dx++) {
@@ -197,7 +242,8 @@
 
   var api = {
     CELL: CELL, RANGE_M: RANGE_M, TIERS: TIERS, WINDOW_MIN: WINDOW_MIN, EFFORT_PER_MIN: EFFORT_PER_MIN, CHALLENGE_HOURS: CHALLENGE_HOURS,
-    leadersNear: leadersNear, leaderInCell: leaderInCell, distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
+    leadersNear: leadersNear, leaderInCell: leaderInCell, leaderAtStation: leaderAtStation, areaAt: areaAt, inSingapore: inSingapore,
+    STATIONS: STATIONS, distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
     bestWindow: bestWindow, duel: duel,
     LINES: LINES, TITLES: TITLES // display text, swapped in place by the phone's translations
   };
