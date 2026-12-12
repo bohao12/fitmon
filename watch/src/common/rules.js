@@ -17,7 +17,7 @@ export const ZONES = [
   { min: 0.9, name: 'Zone 5', color: '#ff5c7a', energyPerMin: 3, anim: 'run', fps: 16 }
 ]
 
-export const FRAME_COUNT = { idle: 12, run: 8, cheer: 10 }
+export const FRAME_COUNT = { idle: 16, run: 8, cheer: 12 } // keep in step with art/pet.js
 
 // Effort points per minute in each zone. A workout keeps its effort minute by minute, so the phone can
 // compare your best 10 minutes with an area leader's record. Keep in step with phone/leaders.js.

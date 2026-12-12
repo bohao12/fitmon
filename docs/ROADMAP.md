@@ -137,7 +137,7 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 
 - **32×32 pixel art**, chosen by the user (2026-12-04) after comparing it with the soft vector style. `art/pet.js` builds each pet from shapes snapped to a pixel grid, adds 3-tone shading and a 1 px outline, and places the faces pixel by pixel. Canvas 40×40 (pet grid at 4,6), so the watch draws it at exactly 5× (200 px). All moves are whole pixels.
 - The retired soft style is kept in `art/pet-soft.js` for reference.
-- Pixel frames are ~3 KB each on the watch (82 KB for Mochi's 30 frames, was 365 KB), so all six pets fit on the watch easily.
+- Pets (2026-12-12): 64×64 hand-placed pixel art designed by GPT-6.3 Astra (art/astra6): Tri, Boba, Loaf, Snap, Frost, Tang & Pip, each with its own face. Internal ids are unchanged (mochi, kumo, kuma, kitsu, pistachio, luna), so saves and QR codes still work. Watch frames are 192 px (3×), 86 KB for the starter's 36 frames.
 - To hand-edit: open any PNG from `art/out` in Aseprite, LibreSprite, Pixelorama or Piskel.
 
 ## Iteration 4: more pets on the watch, more life

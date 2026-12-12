@@ -20,7 +20,7 @@
   var METER_PER_HIT = 12;
   var MAX_ACTIONS = 80; // a fight that runs this long is decided on remaining HP
 
-  // The bot ladder, easiest first. A new player's Mochi (9/7/8) wins about 9 in 10 against b1,
+  // The bot ladder, easiest first. A new player's Tri (9/7/8) wins about 9 in 10 against b1,
   // 4 in 10 against b2 and b3, and needs roughly 12 more stat points per step after that.
   var BOTS = [
     { id: 'b1', pet: 'mochi', stats: { sta: 6, pow: 5, spd: 5 } },
@@ -76,28 +76,28 @@
    */
   var SKILLS = {
     mochi: {
-      passive: { id: 'bouncy', name: 'Bouncy', desc: '+6% chance to dodge.' },
-      active: { id: 'moonhop', name: 'Moon Hop', desc: 'A big hop: 1.8x damage that can\'t be dodged.' }
+      passive: { id: 'bouncy', name: 'Light Feet', desc: '+6% chance to dodge.' },
+      active: { id: 'moonhop', name: 'Rice Ball Rush', desc: 'A flying dash: 1.8x damage that can\'t be dodged.' }
     },
     kumo: {
       passive: { id: 'headstart', name: 'Head Start', desc: 'Starts every battle with a half-full skill meter.' },
-      active: { id: 'blitz', name: 'Whisker Blitz', desc: 'Two quick swipes of 1.1x damage each.' }
+      active: { id: 'blitz', name: 'Pearl Pop', desc: 'Two quick pearl shots of 1.1x damage each.' }
     },
     kuma: {
-      passive: { id: 'thickfur', name: 'Thick Fur', desc: 'Takes 6% less damage.' },
-      active: { id: 'honeyslam', name: 'Honey Slam', desc: '1.5x damage that cannot be dodged, then heals 5% HP.' }
+      passive: { id: 'thickfur', name: 'Thick Crust', desc: 'Takes 6% less damage.' },
+      active: { id: 'honeyslam', name: 'Butter Slam', desc: '1.5x damage that cannot be dodged, then heals 5% HP.' }
     },
     kitsu: {
-      passive: { id: 'sly', name: 'Sly', desc: '+6% critical chance; critical hits deal 1.7x instead of 1.5x.' },
-      active: { id: 'emberfeint', name: 'Ember Feint', desc: '1.4x damage that cannot be dodged, and the foe loses its next turn.' }
+      passive: { id: 'sly', name: 'Ninja Focus', desc: '+6% critical chance; critical hits deal 1.7x instead of 1.5x.' },
+      active: { id: 'emberfeint', name: 'Pod Feint', desc: '1.4x damage that cannot be dodged, and the foe loses its next turn.' }
     },
     pistachio: {
-      passive: { id: 'regen', name: 'Regenerate', desc: 'Heals 1.2% HP after each of its own actions.' },
-      active: { id: 'mistbreath', name: 'Mist Breath', desc: '1.7x damage that cannot be dodged, then heals 6% HP.' }
+      passive: { id: 'regen', name: 'Cool Down', desc: 'Heals 1.2% HP after each of its own actions.' },
+      active: { id: 'mistbreath', name: 'Brain Freeze', desc: '1.7x damage that cannot be dodged, then heals 6% HP.' }
     },
     luna: {
-      passive: { id: 'starlight', name: 'Starlight', desc: 'Once per battle, below 30% HP: heals 20% HP and fills the skill meter.' },
-      active: { id: 'shootingstar', name: 'Shooting Star', desc: 'Three star strikes of 0.8x damage that cannot be dodged.' }
+      passive: { id: 'starlight', name: 'Sugar Rush', desc: 'Once per battle, below 30% HP: heals 20% HP and fills the skill meter.' },
+      active: { id: 'shootingstar', name: 'Hawthorn Barrage', desc: 'Three candied strikes of 0.8x damage that cannot be dodged.' }
     }
   };
   var NO_SKILLS = { passive: { id: '', name: '', desc: '' }, active: { id: 'basic', name: 'Power Hit', desc: '2x damage that can\'t be dodged.' } };

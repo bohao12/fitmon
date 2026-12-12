@@ -1,360 +1,288 @@
-/*
- * FitMon pets: original 32x32 pixel-art creatures, built from shapes snapped to the pixel grid.
- * Every part gets 3-tone shading (light top-left rim, dark bottom-right rim), the silhouette gets a
- * 1 px dark outline, and faces are placed pixel by pixel.
- *
- * drawPet(pose, look)  -> SVG string, viewBox 0 0 40 40 (the pet's 32x32 grid sits at x 4, y 6)
- * makeAnim('idle' | 'run' | 'cheer' | 'attack' | 'hit' | 'faint') -> list of poses
- * SIZE = 40. Draw it at a whole multiple of 40 px (200 on the watch) for perfectly square pixels.
- * Works in Node (module.exports) and the browser (window.PulsePet).
- */
-(function (root) {
-  'use strict';
-
-  var SIZE = 40, OX = 4, OY = 6, G = 32; // canvas, where the pet's grid starts, pet grid size
-
-  var ROSTER = [
-    { id: 'mochi', name: 'Mochi', kind: 'bunny', rarity: 1, tag: 'Cheerful hopper' },
-    { id: 'kumo', name: 'Kumo', kind: 'cat', rarity: 1, tag: 'Speedy paws' },
-    { id: 'kuma', name: 'Kuma', kind: 'bear', rarity: 1, tag: 'Steady stamina' },
-    { id: 'kitsu', name: 'Kitsu', kind: 'fox', rarity: 2, tag: 'Power pouncer' },
-    { id: 'pistachio', name: 'Pista', kind: 'dragon', rarity: 2, tag: 'Endless energy' },
-    { id: 'luna', name: 'Luna', kind: 'starcat', rarity: 3, tag: 'Moonlight marathoner' }
-  ];
-
-  var EYE = '#2b1b24', SHINE = '#ffffff', BLUSH = '#ff9eb5';
-
-  // ---- a sprite: parts (shaded, outlined) plus flat detail pixels, all in pet-grid coordinates ----
-  function Sprite(pal) {
-    var part = [], flat = [], x, y;
-    for (y = 0; y < SIZE; y++) { part.push(new Array(SIZE).fill(null)); flat.push(new Array(SIZE).fill(null)); }
-    function inside(x, y) { return x >= 0 && y >= 0 && x < SIZE && y < SIZE; }
-    function set(x, y, p) { if (inside(x, y)) { part[y][x] = p; flat[y][x] = null; } }
-    var S = {
-      ell: function (cx, cy, rx, ry, p) {
-        cx += OX; cy += OY;
-        for (var y = Math.floor(cy - ry); y <= cy + ry; y++) for (var x = Math.floor(cx - rx); x <= cx + rx; x++) {
-          var a = (x + 0.5 - cx) / rx, b = (y + 0.5 - cy) / ry;
-          if (a * a + b * b <= 1) set(x, y, p);
-        }
-        return S;
-      },
-      poly: function (pts, p) {
-        pts = pts.map(function (q) { return [q[0] + OX, q[1] + OY]; });
-        for (var y = 0; y < SIZE; y++) for (var x = 0; x < SIZE; x++) {
-          var px = x + 0.5, py = y + 0.5, inPoly = false;
-          for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-            var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
-            if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inPoly = !inPoly;
-          }
-          if (inPoly) set(x, y, p);
-        }
-        return S;
-      },
-      px: function (list, color) {
-        list.forEach(function (q) { var x = q[0] + OX, y = q[1] + OY; if (inside(x, y)) flat[y][x] = color; });
-        return S;
-      },
-      // the same pixels mirrored across the pet's centre line as well
-      pxm: function (list, color) { return S.px(list.concat(list.map(function (q) { return [G - 1 - q[0], q[1]]; })), color); },
-      render: function () {
-        var out = [], x, y;
-        function same(x, y, p) { return inside(x, y) && part[y][x] === p; }
-        for (y = 0; y < SIZE; y++) {
-          out.push(new Array(SIZE).fill(null));
-          for (x = 0; x < SIZE; x++) {
-            var p = part[y][x];
-            if (!p) { if (flat[y][x]) out[y][x] = flat[y][x]; continue; }
-            var c = pal[p], col = c[1];
-            if (!same(x, y + 1, p) || !same(x + 1, y + 1, p)) col = c[2];
-            else if (!same(x - 1, y - 1, p) && !same(x, y - 1, p)) col = c[0];
-            out[y][x] = flat[y][x] || col;
-          }
-        }
-        // 1 px outline around the silhouette of the parts
-        var line = [];
-        for (y = 0; y < SIZE; y++) {
-          line.push(new Array(SIZE).fill(false));
-          for (x = 0; x < SIZE; x++) {
-            if (part[y][x]) continue;
-            if ((inside(x + 1, y) && part[y][x + 1]) || (inside(x - 1, y) && part[y][x - 1]) || (inside(x, y + 1) && part[y + 1][x]) || (inside(x, y - 1) && part[y - 1][x])) line[y][x] = true;
-          }
-        }
-        for (y = 0; y < SIZE; y++) for (x = 0; x < SIZE; x++) if (line[y][x]) out[y][x] = pal.outline;
-        return out;
+// FitMon pets: hand-placed 64x64 pixel art (designed by GPT-6.3 Astra, art/astra6). One character per tile,
+// facing slightly right. Draw at a whole multiple of 64 px (192 on the watch) for square pixels.
+// Works in Node (module.exports) and the browser (window.PulsePet).
+// All marks are pixel clusters or horizontal spans. No vector rasterization.
+(function(root){
+'use strict';
+const SIZE=64;
+// Ids stay the same as the first pets (mochi, kumo, ...) so saves, QR codes, the watch capsule and battle
+// skills keep working; `art` picks the drawing. Same rarity per slot, stats matched to each personality.
+const ROSTER=[
+  ['mochi','tri','rice','Tri',1,'#ff796d','The eager pacer'],
+  ['kumo','boba','boba','Boba',1,'#ff98c6','The cheeky sprinter'],
+  ['kuma','loaf','toast','Loaf',1,'#ffb74c','The sleepy endurance champ'],
+  ['kitsu','snap','pea','Snap',2,'#adeb66','The determined little ninja'],
+  ['pistachio','frost','ice','Frost',2,'#54ddfa','The joy of the relay'],
+  ['luna','tang','hawthorn','Tang & Pip',3,'#ff535b','The inseparable climbing team']
+].map(([id,art,kind,name,rarity,color,tag])=>({id,art,kind,name,rarity,color,tag}));
+const lengths={idle:16,run:8,cheer:12,attack:10,hurt:7,hit:7,faint:10};
+function makeAnim(action,zone=3){
+  return Array.from({length:lengths[action]||0},(_,i)=>({action:action==='hit'?'hurt':action,i,zone}));
+}
+// Eight shared inks, plus one small ramp for each flavour.
+const ramps={
+  tri:'fffdf2 f2e9da c6b7bd ffffff ff5447 c72c48 343453 536480',
+  boba:'ffb6da ff81b5 cd5596 ffe6ee 684480 3d284a 8af1e3 24aebc',
+  loaf:'ffbd57 dd7029 9d422f ffe19a fff0b7 f6bb6a 55d3b4 219f98',
+  frost:'8bf0ff 4bc4f8 4185de d9ffff 6871ef 403bb0 ff5a77 c73568',
+  snap:'b7f55a 6fce4b 329478 edff97 ff6246 c42e47 26334c 47516d',
+  tang:'ff5250 e52946 a62449 ff9680 ffca41 e37a25 71e38a 1aa07c'
+};
+function drawGrid(p={},look=ROSTER[0]){
+  const id=look.art||look.id;
+  const C={i:'291c39',k:'28172c',w:'ffffff',r:'ff8b99',p:'ffbaca',y:'ffdb51',l:'fff4aa',c:'fff8e0'};
+  [...'bsdhatem'].forEach((v,i)=>C[v]=ramps[id].split(' ')[i]);
+  const grid=Array.from({length:SIZE},()=>Array(SIZE));
+  const {action='idle',i=0,zone=3}=p;
+  const idle=action==='idle',run=action==='run',cheer=action==='cheer',hurt=action==='hurt',faint=action==='faint';
+  const beat=idle?[0,0,-1,-1,-1,0,0,1,1,0,0,-1,-1,0,0,0][i]:0;
+  const wink=idle&&(i===9||i===10);
+  const wave=idle?[0,0,0,0,0,1,4,5,4,5,4,1,0,0,0,0][i]:0;
+  const leap=cheer?[0,-1,0,3,5,5,5,4,2,-1,0,0][i]:0;
+  const dash=action==='attack'?[0,-1,-3,-2,3,4,3,3,1,0][i]:0;
+  const recoil=hurt?[0,-2,-4,-3,-2,-1,0][i]:0;
+  const stride=run?[0,1,2,1,0,-1,-2,-1][i]:0;
+  const down=faint&&i>=5,joy=cheer&&i>=2&&i<=8;
+  const flick=run?Math.sign(stride):idle&&i>=6&&i<13?1:0;
+  const X=dash+recoil+(run?1:0)+(faint&&i<5?[0,1,-1,1,0][i]:0);
+  const Y=beat-leap-2*Math.abs(stride)+(hurt&&i===2?-2:0)-(dash>2?2:0);
+  let world=true;
+  function pixel(x,y,c){
+    if(world){
+      if(down) [x,y]=[62-y,x+4];
+      x+=X; y+=Y;
+    }
+    if(x<0||y<0||x>=SIZE||y>=SIZE) throw Error([id,action,i,x,y].join('/'));
+    if(!C[c])throw Error('Unknown pigment '+c);
+    grid[y][x]='#'+C[c];
+  }
+  // An optional one-pixel contour follows the occupied cells of the stamp.
+  function stamp(x,y,rows,edge=false,flip=false){
+    const marks=[];
+    rows.forEach((row,v)=>[...row].forEach((c,u)=>{
+      if(c!=='.')marks.push([x+(flip?-u:u),y+v,c]);
+    }));
+    if(edge)for(const [a,b] of marks){
+      for(const [u,v] of [[-1,0],[1,0],[0,-1],[0,1]])pixel(a+u,b+v,'i');
+    }
+    for(const m of marks)pixel(...m);
+  }
+  // Each row specifies the distance from the centre to its last filled pixel.
+  function body(x,y,widths,palette='bsdh',edge=true){
+    const [base,shade,deep,light]=palette, max=Math.max(...widths);
+    stamp(x-max,y,widths.map((w,v)=>{
+      let row='.'.repeat(max-w);
+      for(let u=-w;u<=w;u++){
+        const outer=Math.abs(u),right=u>w-3,low=outer>(widths[v+2]??-1);
+        const dark=u===w||outer>(widths[v+1]??-1);
+        const lit=(u<0&&u<=-w+1&&v<widths.length*.65)||(outer>(widths[v-2]??-1)&&v<widths.length/2);
+        row+=dark?deep:low||right?shade:lit?light:base;
       }
-    };
-    return S;
+      return row;
+    }),edge);
   }
-  function tone(a, b, c) { return [a, b, c]; }
-
-  // ---- faces ----
-  // f: { ex: left eye column, ey: eye top row, h: eye height, iris, nose: [color, y] | null, my: mouth row, ink: mouth colour, blush: [[x,y]] }
-  function face(s, P, f) {
-    var hy = P.hy, ey = f.ey + hy, h = f.h, L = f.ex, R = G - 2 - f.ex, ink = f.ink;
-    var e = P.eyes || 'open';
-    [L, R].forEach(function (x0, side) {
-      if (e === 'open') {
-        var col = [];
-        for (var k = 0; k < h; k++) col.push([x0, ey + k], [x0 + 1, ey + k]);
-        s.px(col, EYE).px([[x0, ey]], SHINE).px([[x0 + 1, ey + h - 1]], f.iris);
-      } else if (e === 'closed') s.px([[x0, ey + h - 1], [x0 + 1, ey + h - 1]], EYE);
-      else if (e === 'happy') s.px([[x0, ey + 1], [x0 + 1, ey + 1], [x0 - 1, ey + 2], [x0 + 2, ey + 2]], EYE);
-      else if (e === 'squeeze') s.px(side === 0 ? [[x0, ey], [x0 + 1, ey + 1], [x0, ey + 2]] : [[x0 + 1, ey], [x0, ey + 1], [x0 + 1, ey + 2]], EYE);
-      else if (e === 'x') { var a = side === 0 ? x0 : x0 - 1; s.px([[a, ey], [a + 2, ey], [a + 1, ey + 1], [a, ey + 2], [a + 2, ey + 2]], EYE); }
-    });
-    if (f.blush && e !== 'x') s.pxm(f.blush.map(function (q) { return [q[0], q[1] + hy]; }), BLUSH);
-    if (f.nose) s.px(f.nose[2] || [[15, f.nose[1] + hy], [16, f.nose[1] + hy]], f.nose[0]);
-    var my = f.my + hy, m = P.mouth || 'smile';
-    // Every mouth is mirror-symmetric around the face centre (between columns 15 and 16).
-    // f.smile: the pet's own resting mouth, as MOUTHS key or [x, row offset, colour?] pixels.
-    var shape = m === 'smile' ? (typeof f.smile === 'string' ? MOUTHS[f.smile] : f.smile || MOUTHS.curve) : MOUTHS[m];
-    if (shape) shape.forEach(function (q) { s.px([[q[0], my + q[1]]], q[2] === 't' ? TONGUE : q[2] === 'w' ? TOOTH : ink); });
+  const patch=(x,y,widths,c)=>body(x,y,widths,c.repeat(4),false);
+  function bar(x,y,w,h,c){stamp(x,y,Array(h).fill(c.repeat(w)));}
+  const blush=(x,y,gap)=>{for(const n of [-1,1])stamp(x+n*gap-2,y,['.rrr.','rrrrr','.rrr.']);};
+  function spark(x,y,c='y'){stamp(x-2,y-3,['..1..','..1..','.111.','11w11','.111.','..1..','..1..'].map(row=>row.replaceAll('1',c)));}
+  function heart(x,y,c){stamp(x-3,y-2,['.11.11.','1111111','1111111','.11111.','..111..','...1...'].map(row=>row.replaceAll('1',c)));}
+  // Shared reactions only. The resting features live with each character.
+  function reaction(x,y,gap){
+    if(!(hurt||faint))return false;
+    for(const n of [-1,1]) stamp(x+n*gap-2,y,faint?
+      ['k...k','.k.k.','..k..','.k.k.','k...k']:
+      ['kk...','.kk..','..kk.','.kk..','kk...'],false,n>0);
+    stamp(x-2,y+5,faint?['.kkk.']:['.kkk.','k...k']);
+    return true;
   }
-  var TONGUE = '#ff7d9e', TOOTH = '#ffffff';
-  var MOUTHS = {
-    // resting: a soft, wide curve (6 px across, 2 rows), no colour inside
-    curve: [[13, 0], [18, 0], [14, 1], [15, 1], [16, 1], [17, 1]],
-    // running / hurt: a small round "o"
-    open: [[15, 0], [16, 0], [14, 1], [17, 1], [15, 2], [16, 2]],
-    // cheering: a bigger, deeper curve
-    grin: [[12, 0], [19, 0], [13, 1], [18, 1], [14, 2], [15, 2], [16, 2], [17, 2]],
-    flat: [[14, 0], [15, 0], [16, 0], [17, 0]]
-  };
-  function sweat(s, P) { if (P.sweat) s.px([[27, 7 + P.hy], [26, 8 + P.hy], [27, 8 + P.hy], [27, 9 + P.hy]], '#8fd6ff'); }
-  function arms(s, P, lx, rx, y) {
-    s.ell(lx + P.aL[0], y + P.aL[1], 1.8, 1.7, 'arm').ell(rx + P.aR[0], y + P.aR[1], 1.8, 1.7, 'arm');
-  }
-  function feet(s, P, pal, lx, rx, rx2) {
-    s.ell(lx, 29.6 - P.fL, rx2 || 2.6, 1.7, 'paw').ell(rx, 29.6 - P.fR, rx2 || 2.6, 1.7, 'paw');
-  }
-  function catEars(s, P, inner) {
-    var y = P.hy + P.ey;
-    s.poly([[6, 13 + y], [8, 2.5 + y], [14, 9 + y]], 'head').poly([[26, 13 + y], [24, 2.5 + y], [18, 9 + y]], 'head');
-    s.poly([[8, 10 + y], [8.6, 5 + y], [11.5, 8.5 + y]], inner).poly([[24, 10 + y], [23.4, 5 + y], [20.5, 8.5 + y]], inner);
-  }
-
-  // ---- the six pets ----
-  var PINK = tone('#ffe0ea', '#ffc2d4', '#f09ab4'), SKY = tone('#d8eeff', '#a9d6ff', '#76aee6'), TAN = tone('#f0c690', '#d9a46a', '#b07a43');
-  var FOX = tone('#ffb070', '#f08a3c', '#c9622a'), MINT = tone('#c8f5da', '#8fe0b0', '#55b884'), LILAC = tone('#ece4ff', '#c9b6ff', '#9b84ea');
-  var KINDS = {
-    bunny: function (P) {
-      var s = Sprite({ outline: '#4a2433', head: PINK, body: PINK, arm: PINK, inner: tone('#ff9ab8', '#ff8aac', '#ef7299'),
-        belly: tone('#ffffff', '#fff6f0', '#f5dfe0'), paw: tone('#ffffff', '#fff0f4', '#f2cdd8'), tail: tone('#ffffff', '#fff6f8', '#f0d6de') });
-      var y = P.hy + P.ey;
-      s.ell(24.5 + P.tw, 26, 2.4, 2.4, 'tail');
-      // ears lean out a little: a lower and an upper oval each
-      s.ell(11.2, 8.5 + y, 2.5, 5, 'head').ell(10.4, 4.6 + y, 2.2, 3.4, 'head').ell(20.8, 8.5 + y, 2.5, 5, 'head').ell(21.6, 4.6 + y, 2.2, 3.4, 'head');
-      s.ell(11.2, 8.8 + y, 1, 3.6, 'inner').ell(10.5, 5.4 + y, 0.9, 2.2, 'inner').ell(20.8, 8.8 + y, 1, 3.6, 'inner').ell(21.5, 5.4 + y, 0.9, 2.2, 'inner');
-      s.ell(16, 24.5, 7.6, 6, 'body').ell(16, 25.5, 4.6, 4, 'belly');
-      s.ell(16, 15.6 + P.hy, 9.6, 7.6, 'head');
-      feet(s, P, null, 12.5, 19.5); arms(s, P, 9.2, 22.8, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#a05a78', my: 18, smile: 'curve', ink: '#9c3f5f', blush: [[9, 18], [10, 18]] });
-      sweat(s, P);
-      return s;
-    },
-    cat: function (P) {
-      var s = Sprite({ outline: '#20304a', head: SKY, body: SKY, arm: SKY, tail: SKY, inner: tone('#ffb3c8', '#ff9fba', '#f087a6'),
-        belly: tone('#ffffff', '#f6fbff', '#dceaf6'), paw: tone('#ffffff', '#f2f8ff', '#d2e2f2') });
-      var t = P.tw;
-      // a curled tail rising behind the right side
-      s.ell(24.6, 27.4, 2.2, 1.6, 'tail').ell(27 + t * 0.5, 25, 1.6, 2.2, 'tail').ell(28 + t, 21.4, 1.5, 2.2, 'tail').ell(27.4 + t, 18.2, 1.7, 1.7, 'tail');
-      catEars(s, P, 'inner');
-      s.ell(16, 24.5, 7.2, 6, 'body').ell(16, 25.5, 4.2, 4, 'belly');
-      s.ell(16, 15.6 + P.hy, 9.8, 7.2, 'head');
-      feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#3f8cff', my: 18, smile: 'curve', ink: '#3d5a80', blush: [[9, 18]] });
-      s.pxm([[15, 9 + P.hy], [14, 10 + P.hy]], '#76aee6');
-      s.pxm([[3, 16 + P.hy], [4, 16 + P.hy], [3, 18 + P.hy], [4, 18 + P.hy]], '#20304a');
-      sweat(s, P);
-      return s;
-    },
-    bear: function (P) {
-      var s = Sprite({ outline: '#3d2614', head: TAN, body: TAN, arm: TAN, inner: tone('#c98f5a', '#b98050', '#a06c40'),
-        muzzle: tone('#fff1da', '#f7dfb8', '#e6c595'), paw: tone('#fff1da', '#f2d9b0', '#dcbb8a') });
-      var y = P.hy + P.ey;
-      s.ell(8.5, 8.5 + y, 3.3, 3.3, 'head').ell(23.5, 8.5 + y, 3.3, 3.3, 'head').ell(8.5, 8.5 + y, 1.6, 1.6, 'inner').ell(23.5, 8.5 + y, 1.6, 1.6, 'inner');
-      s.ell(16, 25, 8.6, 5.6, 'body').ell(16, 26, 5, 3.6, 'muzzle');
-      s.ell(16, 15.6 + P.hy, 10.4, 8, 'head');
-      s.ell(16, 19 + P.hy, 4.2, 2.9, 'muzzle');
-      feet(s, P, null, 12, 20, 2.8); arms(s, P, 8.2, 23.8, 24.2);
-      face(s, P, { ex: 10, ey: 13, h: 3, iris: '#8a5a2b', nose: ['#3d2614', 17, [[15, 17 + P.hy], [16, 17 + P.hy]]], my: 19, smile: 'curve', ink: '#7a4a26', blush: [[8, 17]] });
-      sweat(s, P);
-      return s;
-    },
-    fox: function (P) {
-      var s = Sprite({ outline: '#3e1c10', head: FOX, body: FOX, arm: FOX, tail: FOX, cream: tone('#ffffff', '#fff3e3', '#f2d6bc'),
-        tip: tone('#ffffff', '#fff3e3', '#f2d6bc'), inner: tone('#6b3522', '#5a2c1c', '#4a2216'), paw: tone('#8a4a30', '#6b3522', '#4e2618') });
-      var y = P.hy + P.ey;
-      s.ell(25 + P.tw * 0.5, 22.5, 4.4, 7, 'tail').ell(26 + P.tw, 15.5, 2.8, 2.8, 'tip');
-      s.poly([[5, 13 + y], [7.5, 1.5 + y], [14, 9 + y]], 'head').poly([[27, 13 + y], [24.5, 1.5 + y], [18, 9 + y]], 'head');
-      s.poly([[7.5, 10 + y], [8, 4.5 + y], [11.5, 8.6 + y]], 'inner').poly([[24.5, 10 + y], [24, 4.5 + y], [20.5, 8.6 + y]], 'inner');
-      s.ell(16, 25, 6.8, 5.6, 'body').ell(16, 23.6, 3.2, 3.8, 'cream');
-      s.ell(16, 14.5 + P.hy, 10, 7, 'head');
-      s.ell(10.5, 18.5 + P.hy, 4.2, 2.6, 'cream').ell(21.5, 18.5 + P.hy, 4.2, 2.6, 'cream').ell(16, 19 + P.hy, 3, 2.2, 'cream');
-      feet(s, P, null, 12.5, 19.5, 2.3); arms(s, P, 9.8, 22.2, 24);
-      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#3e8f3a', nose: ['#2b1b24', 17], my: 19, smile: 'curve', ink: '#8a4a30', blush: [[8, 16]] });
-      sweat(s, P);
-      return s;
-    },
-    dragon: function (P) {
-      var s = Sprite({ outline: '#1d3b2a', head: MINT, body: MINT, arm: MINT, tail: MINT, wing: tone('#9ee8c0', '#6cc79a', '#3f9c70'),
-        horn: tone('#fff6cc', '#ffe08a', '#e0b84a'), belly: tone('#fffbe6', '#fff3c4', '#ead79a'), paw: tone('#c8f5da', '#a6e8c2', '#6fc796') });
-      var y = P.hy + P.ey, w = P.ey; // wings flap with the ears
-      s.poly([[2, 16 + w], [8, 18], [7, 26]], 'wing').poly([[30, 16 + w], [24, 18], [25, 26]], 'wing');
-      s.ell(24.5 + P.tw * 0.5, 28.2, 4.5, 1.9, 'tail').poly([[27 + P.tw, 26], [29.5 + P.tw, 24], [29 + P.tw, 27.5]], 'horn');
-      s.poly([[10, 9 + y], [10.5, 2.5 + y], [13.5, 8 + y]], 'horn').poly([[22, 9 + y], [21.5, 2.5 + y], [18.5, 8 + y]], 'horn');
-      s.ell(16, 24.5, 7.4, 6, 'body').ell(16, 25.5, 4.4, 4.2, 'belly');
-      s.ell(16, 14.8 + P.hy, 9.4, 7.8, 'head');
-      feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.4);
-      face(s, P, { ex: 11, ey: 13, h: 3, iris: '#1f9e74', my: 18, smile: 'curve', ink: '#2f6b4c', blush: [[9, 17]] });
-      s.pxm([[13, 17 + P.hy]], '#55b884');
-      s.px([[13, 24], [14, 24], [15, 24], [16, 24], [17, 24], [18, 24], [13, 27], [14, 27], [15, 27], [16, 27], [17, 27], [18, 27]], '#ead79a');
-      s.px([[15, 6 + P.hy], [16, 6 + P.hy], [16, 5 + P.hy]], '#3f9c70');
-      sweat(s, P);
-      return s;
-    },
-    starcat: function (P) {
-      var s = Sprite({ outline: '#2c1f52', head: LILAC, body: LILAC, arm: LILAC, tail: LILAC, inner: tone('#ffd27a', '#ffc531', '#e0a400'),
-        belly: tone('#ffffff', '#f7f3ff', '#e0d8f6'), paw: tone('#ffffff', '#f4efff', '#dcd2f4'), star: tone('#fff2a8', '#ffd447', '#e8ac00') });
-      var t = P.tw;
-      s.ell(24.6, 27.4, 2.2, 1.6, 'tail').ell(27 + t * 0.5, 25, 1.6, 2.2, 'tail').ell(28 + t, 21.6, 1.5, 2.2, 'tail');
-      s.poly([[28 + t, 12], [29.2 + t, 15], [32 + t, 15.4], [29.9 + t, 17.2], [30.6 + t, 20.2], [28 + t, 18.6], [25.4 + t, 20.2], [26.1 + t, 17.2], [24 + t, 15.4], [26.8 + t, 15]], 'star');
-      catEars(s, P, 'inner');
-      s.ell(16, 24.5, 7.2, 6, 'body').ell(16, 25.5, 4.2, 4, 'belly');
-      s.ell(16, 15.6 + P.hy, 9.8, 7.2, 'head');
-      feet(s, P, null, 12.5, 19.5, 2.5); arms(s, P, 9.4, 22.6, 23.6);
-      face(s, P, { ex: 11, ey: 14, h: 3, iris: '#7a4fe0', my: 18, smile: 'curve', ink: '#5a46a0', blush: [[9, 18]] });
-      var hy = P.hy;
-      s.px([[15, 9 + hy], [16, 9 + hy], [14, 10 + hy], [15, 10 + hy], [16, 10 + hy], [17, 10 + hy], [15, 11 + hy], [16, 11 + hy]], '#ffd447').px([[15, 9 + hy]], '#fff2a8');
-      s.pxm([[3, 16 + hy], [4, 16 + hy], [3, 18 + hy], [4, 18 + hy]], '#2c1f52');
-      sweat(s, P);
-      return s;
-    }
-  };
-
-  // ---- drawing ----
-  function norm(p) {
-    p = p || {};
-    return {
-      bob: p.bob | 0, dx: p.dx | 0, hy: p.hy | 0, ey: p.ey | 0, tw: p.tw | 0, fL: p.fL | 0, fR: p.fR | 0,
-      aL: p.aL || [0, 0], aR: p.aR || [0, 0], eyes: p.eyes, mouth: p.mouth, sweat: !!p.sweat,
-      sparkles: p.sparkles | 0, flash: !!p.flash, lie: !!p.lie
-    };
-  }
-  function grid(P, look) {
-    var g = (KINDS[look.kind] || KINDS.bunny)(P).render(), x, y, out = [];
-    if (P.lie) { // knocked over: turn the sprite on its side and drop it to the ground
-      var r = [];
-      for (y = 0; y < SIZE; y++) { r.push([]); for (x = 0; x < SIZE; x++) r[y].push(g[SIZE - 1 - x][y]); }
-      var low = 0;
-      for (y = 0; y < SIZE; y++) for (x = 0; x < SIZE; x++) if (r[y][x]) low = y;
-      g = r.slice(0);
-      var drop = 37 - low;
-      for (y = SIZE - 1; y >= 0; y--) g[y] = y - drop >= 0 ? r[y - drop] : new Array(SIZE).fill(null);
-    }
-    for (y = 0; y < SIZE; y++) {
-      out.push(new Array(SIZE).fill(null));
-      for (x = 0; x < SIZE; x++) {
-        var sy = y - P.bob, sx = x - P.dx;
-        if (sy >= 0 && sx >= 0 && sy < SIZE && sx < SIZE) out[y][x] = g[sy][sx];
+  const shoe=['...cccc..','..ccwwcc.','.cccccccc','ccccccccc','rrrrrrrrr','aaaaaaa..'];
+  function feet(x,gap,y=51,tint='a'){
+    for(const n of [-1,1]){
+      const forward=n*stride<0;
+      const dx=run?n*Math.abs(stride)*3:joy?n*3:dash>2?n*2:0;
+      const dy=forward?-2:joy?-1:0;
+      if(id==='snap'||id==='tang'||id==='frost'){
+        body(x+gap*n+dx,y+dy,[2,3,4,4,4,3],id==='snap'?'ssdm':id==='tang'?'aatl':'bsdh');
+      }else{
+        stamp(x+gap*n+dx+(n>0?-4:4),y+dy,shoe.map(s=>s.replaceAll('a',tint)),true,n<0);
       }
     }
-    return out;
   }
-  function sparkle(rects, cx, cy, k, color) {
-    var n = k >= 2 ? 2 : 1;
-    rects.push([cx, cy, 1, 1, color]);
-    for (var i = 1; i <= n; i++) rects.push([cx - i, cy, 1, 1, color], [cx + i, cy, 1, 1, color], [cx, cy - i, 1, 1, color], [cx, cy + i, 1, 1, color]);
+  function hand(x,y,n,tone='cwwc'){
+    const lift=joy?10:0, swing=n*stride*2;
+    body(x+n*(joy?2:0)+(n>0&&dash>2?2:0),y-lift+swing,[1,2,3,3,3,2,1],tone);
   }
-  var cache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  function drawPet(pose, look) {
-    look = look || ROSTER[0];
-    var memo = cache && pose && typeof pose === 'object' ? (cache.get(pose) || (cache.set(pose, {}), cache.get(pose))) : null;
-    if (memo && memo[look.kind]) return memo[look.kind];
-    var P = norm(pose), g = grid(P, look), rects = [], x, y;
-    // ground shadow, smaller while in the air
-    var sw = Math.max(5, (P.lie ? 13 : 10) + Math.min(0, P.bob));
-    rects.push([20 - sw + P.dx, 38, sw * 2, 1, 'rgba(60,30,40,.18)'], [20 - sw + 2 + P.dx, 39, sw * 2 - 4, 1, 'rgba(60,30,40,.12)']);
-    for (y = 0; y < SIZE; y++) {
-      for (x = 0; x < SIZE; x++) {
-        var c = g[y][x];
-        if (!c) continue;
-        if (P.flash && !/^#[0-4]/.test(c)) c = '#ffffff'; // outlines and eyes stay dark
-        var run = 1;
-        while (x + run < SIZE && g[y][x + run] === g[y][x]) run++;
-        rects.push([x, y, run, 1, c]);
-        x += run - 1;
+  if(run||dash>2){
+    world=false;
+    for(let j=0;j<Math.min(5,zone);j++){
+      const x=1+(i+2*j)%5;
+      bar(x,28+j*5,7+(j%2)*4,1,j%2?'c':'s');
+    }
+    world=true;
+  }
+  if(id==='tri'){
+    feet(31,9,51,'a');
+    // Tied headband, rising mountain of rice, toasted seaweed square.
+    stamp(7,14+flick,['aaa........','aaaaaa.....','.aaaaaaa...','..ssaaaaaa.','....ttaaaaa','......tttaa','...aaaaaaa.','.aaaattt...','aaatt......','at.........'],true);
+    body(31,12,[4,6,8,9,10,11,12,13,13,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,21,22,22,22,22,22,22,21,21,20,20,19,17,15,12,8]);
+    stamp(16,20,['..aaaaaaa','aaaaaaa','aaaaa','aaaa','aaaa','ttt']);
+    bar(20,20,24,4,'a');bar(19,24,26,1,'t');
+    stamp(41,20,['aaaa','aaaaa','aaaaaa','aaaaaa','tttttt']);
+    stamp(28,20,['.cc.cc.','ccccccc','.ccccc.','..ccc..','...c...']);
+    stamp(22,16,['ss..s','...ss']);stamp(39,26,['ss..s']);
+    body(31,43,[7,8,8,8,8,8,8,8,7,6],'eemm');
+    stamp(25,45,['mmm.m','m....']);heart(31,48,'a');
+    hand(12,41-wave,-1,'bsdh');hand(50,41,1,'bsdh');
+    blush(33,37,13);
+    if(!reaction(33,30,9)){
+      for(const x of [22,40]) stamp(x,30,joy?['.....','.kkk.','kk.kk','k...k']:wink?
+        ['....','....','kkkk']:['.kk.','kwkk','kkkk','kkkk','.kk.']);
+      stamp(30,35,['k.....k','k.....k','.k...k.','..kkk..']);
+    }
+  }
+  if(id==='boba'){
+    feet(31,9,51,'d');
+    // Striped paper straw and a little milk-foam cap.
+    stamp(35+flick,6,['....eeeee','....eeeee','...ccccc.','...ccccc.','..eeeee..','..eeeee..','.ccccc...','.ccccc...','eeeee....','eeeee....'],true);
+    body(31,16,[16,16,17,17,17,17,17,17,17,17,17,16,16,16,16,16,16,16,15,15,15,15,15,15,15,14,14,14,14,14,14,14,14,13,13,12,11]);
+    body(31,13,[8,12,14,15,16,17,17,18,19,19,19,18],'cphw');
+    stamp(16,19,['wwwww.....ww','ww........']);bar(14,23,35,1,'s');
+    stamp(17,26,['hhhhhh....hhh','hhh........hh','hh..........h']);
+    for(const [x,y] of [[21,46],[27,49],[34,47],[41,49],[43,43]]){
+      patch(x,y-2,[1,2,2,2,1],'t');pixel(x-1,y-1,'a');
+    }
+    hand(14,38,-1,'ehme');hand(48,37-wave,1,'ehme');
+    blush(32,37,11);
+    if(!reaction(32,29,8)){
+      stamp(20,29,joy||wink?['.......','.......','..kkk..','.kkkkk.','kk...kk']:
+        ['..kkk..','.kkkkk.','kkkwkkk','kkwwwkk','kkkwkkk','.kkakk.','..kkk..']);
+      stamp(36,31,['....kkk','..kkkk.','kkkk...','..kkkk.','....kkk']);
+      stamp(30,36,['.kkk.','k...k','k...k','.kkk.']);
+    }
+  }
+  if(id==='loaf'){
+    feet(31,10,51,'d');
+    body(31,11,[9,14,17,19,20,21,22,22,22,22,22,22,21,21,20,20,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,18,17,15]);
+    body(31,15,[10,14,16,17,18,18,18,18,18,17,16,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,14,13],'aath',false);
+    stamp(20,15,['..lllllllll','.lwwllllllly','lwwlllllllyy','lllllllllyyy','yyyyyyyyyyyt','tttyyyyttttt','...tttt.....']);
+    if(idle&&wave>1)stamp(45,9-wave,['yyyyy','...y.','..y..','.y...','yyyyy']);
+    stamp(38,21,['bb...b','....bb','..b...']);stamp(18,25,['b..bb','...b.']);
+    stamp(6,43+flick,['eeeeee','eeemme','mmeeeme','..meeee','..eemme','..me...'],true);
+    body(31,43,[16,18,18,18,18,17,15],'eemh');
+    bar(24,44,2,5,'c');bar(27,44,1,5,'c');
+    hand(14,40,-1,'atth');hand(49,40,1,'atth');
+    blush(32,36,11);
+    if(!reaction(32,29,8)){
+      for(const x of [21,37]){
+        stamp(x,27,['.ddd.']);
+        stamp(x-1,30,joy?['..kkk..','.kk.kk.','kk...kk']:wink?['.......','.......','kkkkkkk']:
+          ['kkkkkkk','.wkkkw.','.wkkkw.','..kkk..']);
       }
+      stamp(30,37,joy?['k...k','.kkk.']:['kkkkk']);
     }
-    if (P.sparkles) {
-      var k = P.sparkles;
-      sparkle(rects, 3, 10 - k, k, '#ffd447'); sparkle(rects, 36, 7 + k, k, '#ff9bb5'); sparkle(rects, 35, 26 - k, k, '#7cc4ff'); sparkle(rects, 4, 27, k, '#ffd447');
-    }
-    var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" shape-rendering="crispEdges">';
-    for (var i = 0; i < rects.length; i++) { var q = rects[i]; s += '<rect x="' + q[0] + '" y="' + q[1] + '" width="' + q[2] + '" height="' + q[3] + '" fill="' + q[4] + '"/>'; }
-    s += '</svg>';
-    if (memo) memo[look.kind] = s;
-    return s;
   }
+  if(id==='frost'){
+    feet(31,8,51,'a');
+    // Syrup, a lemon wafer, a cherry and a footed festival bowl.
+    stamp(42+flick,10,['.......yyl','......yyyl','.....yyyl.','....yyyl..','...yyyl...','..yyyl....','.yyyl.....','yyyl......'],true);
+    body(31,15,[4,7,10,12,13,14,16,17,18,18,19,20,20,20,21,21,22,22,22,22,22,21,20,19,17,15,12]);
+    patch(31,16,[4,7,10,11,12,14,15,16],'h');
+    stamp(17,22,['hhhhhhhhhhhhhhhhhhhhhhhhhhhhh','hhhhh...hhhhhhh.hhhhhhh...hhh','hhh.......hhhh....hhh......hh','.hh.......hhh......hh........','...........hh................']);
+    stamp(24,19,['aaa..aa...aa','..a..aa...a.']);
+    stamp(25,6+flick,['.........tt','......ttt..','.....t.....','....t......','..eeiee....','.eweeete...','eweeeeee...','eeeeeeet...','teeeeett...','.teeeet....','..tttt.....'],false);
+    body(31,40,[22,22,21,19,18,17,16,14,13,11,9,8,7],'eetc');
+    bar(11,43,41,1,'t');bar(19,46,24,1,'p');heart(32,47,'c');
+    hand(10,36-wave,-1,'bsdh');hand(50,36-wave,1,'bsdh');
+    blush(32,35,12);
+    if(!reaction(32,29,9)){
+      for(const x of [18,38]) stamp(x,28,wink?['.........','.........','.kkkkkkk.']:
+        ['...kkk...','..kkkkk..','.kk...kk.','kk.....kk']);
+      stamp(28,34,joy?['kkkkkkkkk','kkkkkkkkk','.kkkkkkk.','..kkkkk..','...kkk...']:
+        ['k.......k','.k.....k.','..kkkkk..']);
+    }
+  }
+  if(id==='snap'){
+    feet(31,8,51,'e');
+    // The pea pod splits to reveal a night-blue ninja hood.
+    stamp(6,33+flick,['aaa..............','aaaaaaa..........','.aaaaaaaaaaaaaaaa','..aaaaataaaaaaaaa','...ttttttttaaaaaa','..aat......tttttt','.at..............'],true);
+    body(31,35,[6,8,9,10,11,11,12,12,12,12,12,12,11,10,9,7,5]);
+    patch(32,43,[3,5,6,6,6,5,4,2],'h');
+    stamp(23,6+flick,['............bbbbbb','...........bbhhhb.','...bbb....bhhhbb..','.bbhhbb..bhhbbb...','..bbhhb.bhbbb.....','...bbbsbbbb.......','......sbbs........','.......ss.........'],true);
+    body(31,13,[5,8,11,13,14,15,16,17,18,18,19,19,19,19,19,19,19,19,18,18,17,16,15,14,12,10,8,6]);
+    body(33,23,[10,13,14,15,15,15,15,15,14,13,11,7],'eeem',false);
+    stamp(27,16,['..hhhhhh','hhhhh...','hh......']);
+    body(31,38,[12,14,14,13,10],'aatr');
+    stamp(30,38,['.yy.','yllt','yltt','.tt.']);
+    hand(17,42,-1,'bsdh');hand(46,42-wave,1,'bsdh');
+    for(const n of [-1,1])stamp(32+n*12,30,['rrr','rrr']);
+    if(hurt||faint){
+      for(const x of [23,39])stamp(x,26,['w...w','.w.w.','..w..','.w.w.','w...w']);
+      bar(31,32,5,1,'w');
+    }else{
+      for(const n of [-1,1])stamp(33+n*11,25,joy?['.......','..www..','.ww.ww.','ww...ww']:wink?
+        ['.......','.......','wwwwwww']:['ww.....','wwww...','.wwwww.','..www..','..www..'],false,n>0);
+      stamp(31,31,['w...w','.www.']);
+    }
+  }
+  if(id==='tang'){
+    // The royal pair rides one caramel skewer. Pip sits above Tang.
 
-  // ---- animations: whole-pixel moves only, so the art stays crisp ----
-  function makeAnim(name) {
-    var fr = [], i;
-    if (name === 'idle') {
-      // 12 frames: a slow breath (head dips one pixel), ears and tail sway, one blink.
-      for (i = 0; i < 12; i++) {
-        var down = i >= 3 && i <= 6;
-        fr.push({ hy: down ? 1 : 0, ey: i >= 4 && i <= 6 ? 1 : 0, tw: i < 6 ? 0 : 1, aL: [0, down ? 1 : 0], aR: [0, down ? 1 : 0], eyes: i === 9 || i === 10 ? 'closed' : 'open' });
-      }
-    } else if (name === 'run') {
-      // 8 frames: bouncy hop-run, feet and arms pumping, ears flapping, sweat after a while.
-      var bob = [0, -2, -3, -2, 0, -2, -3, -2];
-      for (i = 0; i < 8; i++) {
-        var left = i < 4;
-        fr.push({
-          bob: bob[i], hy: bob[i] === 0 ? 1 : 0, ey: bob[i] === -3 ? 1 : bob[i] === 0 ? -1 : 0, tw: left ? 1 : -1,
-          fL: left && bob[i] < 0 ? 1 : 0, fR: !left && bob[i] < 0 ? 1 : 0,
-          aL: [0, left ? -2 : 1], aR: [0, left ? 1 : -2], mouth: i % 4 < 2 ? 'open' : 'smile', sweat: i >= 4
-        });
-      }
-    } else if (name === 'cheer') {
-      // 10 frames: crouch, big jump with paws up and sparkles, landing squish.
-      var cb = [1, -1, -4, -5, -5, -4, -2, 1, 0, 0], up = [0, 1, 1, 1, 1, 1, 1, 0, 0, 0];
-      for (i = 0; i < 10; i++) {
-        fr.push({
-          bob: cb[i], hy: cb[i] > 0 ? 1 : 0, ey: [0, -1, -1, 0, 1, 1, 0, 1, 0, 0][i],
-          aL: up[i] ? [-1, -8] : [0, 0], aR: up[i] ? [1, -8] : [0, 0], fL: up[i], fR: up[i],
-          eyes: 'happy', mouth: 'grin', sparkles: i >= 2 && i <= 6 ? (i <= 3 ? 1 : 2) : 0
-        });
-      }
-    } else if (name === 'attack') {
-      // 8 frames: lean back, spring forward (to the right) with a paw strike, come back.
-      var dx = [-1, -2, 1, 3, 4, 3, 1, 0];
-      for (i = 0; i < 8; i++) {
-        var reach = i >= 2 && i <= 5;
-        fr.push({
-          dx: dx[i], bob: i === 2 || i === 3 ? -1 : 0, hy: i <= 1 ? 1 : 0, ey: i <= 1 ? 1 : i >= 3 && i <= 4 ? -1 : 0, tw: i <= 1 ? -1 : 1,
-          aR: reach ? [3, -2] : [0, 0], aL: reach ? [1, 0] : [0, 0], fL: i === 3 ? 1 : 0,
-          eyes: i === 4 ? 'squeeze' : 'open', mouth: i >= 3 && i <= 5 ? 'grin' : 'smile'
-        });
-      }
-    } else if (name === 'hit') {
-      // 6 frames: white flash, knocked back to the left, wobble, settle.
-      var hx = [0, -2, -3, -2, -1, 0];
-      for (i = 0; i < 6; i++) {
-        fr.push({ dx: hx[i], hy: i >= 1 && i <= 3 ? 1 : 0, ey: i >= 1 && i <= 3 ? 1 : 0, flash: i <= 1, aL: [0, -1], aR: [0, -1], eyes: i <= 3 ? 'squeeze' : 'open', mouth: 'open', sweat: i >= 1 && i <= 3 });
-      }
-    } else if (name === 'faint') {
-      // 8 frames: wobble with dizzy eyes, then topple onto its side. Hold the last frame.
-      for (i = 0; i < 8; i++) {
-        fr.push({ dx: [0, 1, -1, 1, 0, 0, 0, 0][i], hy: i >= 2 ? 1 : 0, ey: i >= 2 ? 1 : 0, eyes: i < 2 ? 'squeeze' : 'x', mouth: 'flat', lie: i >= 5, bob: i === 4 ? 1 : 0 });
+    feet(31,9,51,'t');
+    stamp(11,39+flick,['aaaaaa....','..allaaaaa','...aaaaaaa','..aaattttt','.att......'],true);
+    body(31,24,[6,10,12,14,15,16,17,18,18,19,19,19,19,19,19,19,19,18,18,17,17,16,15,14,12,10,7,4]);
+    stamp(16,31,['..hhhh','hhwww.','hww...','ww....','w.....']);
+    hand(14,41,-1,'aatt');hand(49,41,1,'aatt');
+    bar(23,47,17,1,'a');bar(24,48,15,1,'t');stamp(29,47,['.yyy.','ylwly','.yyy.']);
+    blush(33,42,12);
+    if(!reaction(33,34,8)){
+      for(const x of [21,37])stamp(x,34,joy?['.......','..kkk..','.kk.kk.','kk...kk']:wink?
+        ['.......','.......','.kkkkk.']:['..kkk..','.kkwkk.','kkwwwkk','kwwlwwk','kkwwwkk','.kkwkk.','..kkk..']);
+      stamp(30,41,['k.....k','.k...k.','..kkk..']);
+    }
+    const top=stride||flick;
+    body(30+top,10,[5,8,10,11,12,12,13,13,13,13,13,12,12,11,10,8,6]);
+    stamp(19+top,14,['..ww','ww..','w...']);
+    stamp(24+top,17,wink?['.............','kkk.......kkk']:['kk.........kk','kk.........kk','kk.........kk']);
+    stamp(28+top,20,['k...k','.kkk.']);
+    stamp(20+top,20,['rrr...............rrr']);
+    stamp(23+top,6,['l.....ll.....l','ay...ally...ya','aay.yyaayy.yaa','.aaaaaataaaaa.','.tttttttttttt.'],true);
+
+    spark(49,17+beat,'l');spark(12,26-beat,'a');
+  }
+  world=false;
+  if(joy){
+    heart(55,9+(i%3),'r');spark(7,12+beat,'y');spark(56,43,'l');
+  }
+  if(dash>2){
+    const x=53+i;
+    if(id==='tri')heart(x,31,'a');
+    if(id==='boba'){
+      for(const dy of [-8,0,8]){
+        const left=x-1-(dy?1:0);
+        stamp(left,24+dy,['.sss.','swbbs','sbaas','saats','.sss.']);
       }
     }
-    return fr;
+    if(id==='loaf')stamp(x-3,24,['..lyyy.','.lyyyyt','lyyyyyt','yyaaaat','taaaatt','.ttttt.']);
+    if(id==='snap')stamp(x-3,25,['...hh..','...sh..','hb.bb..','shhyhhs','..bb.bh','..hs...','..hh...']);
+    if(id==='frost')stamp(x-3,22,['h..h..h','.h.h.h.','..hhh..','hhhwhhh','..hhh..','.h.h.h.','h..h..h']);
+    if(id==='tang'){spark(x,31,'l');spark(x-3,23,'a');}
   }
-
-  var api = { drawPet: drawPet, makeAnim: makeAnim, ROSTER: ROSTER, SIZE: SIZE };
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.PulsePet = api;
+  if(hurt)spark(52,13,'y');
+  if(down){spark(19,12,'y');spark(41,11,'l');}
+  return grid;
+}
+function drawPet(pose,look){
+  const colors={};
+  drawGrid(pose,look).forEach((row,y)=>{
+    for(let x=0;x<SIZE;){
+      const c=row[x],start=x++;
+      while(x<SIZE&&row[x]===c)x++;
+      if(c)colors[c]=(colors[c]||'')+'M'+start+' '+y+'H'+x+'v1H'+start+'z';
+    }
+  });
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" shape-rendering="crispEdges">'+Object.entries(colors).map(([c,d])=>'<path fill="'+c+'" d="'+d+'"/>').join('')+'</svg>';
+}
+const api={SIZE,ROSTER,makeAnim,drawPet,drawGrid};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;
+else root.PulsePet=api;
 })(this);

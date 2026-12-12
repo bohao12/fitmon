@@ -15,20 +15,20 @@
       b6: { name: 'Sora', title: 'Track Club Captain', intro: 'The night track is ours. Show me.', win: 'Not yet. Train under the stars.', lose: 'You\'re the captain now. Incredible!' }
     },
     attack: {
-      bunny: ['Bounce attack!', 'Hop hop hop!', 'Bunny tackle!'],
-      cat: ['Swift swipe!', 'Pounce now!', 'Zoomies!'],
-      bear: ['Big bear hug!', 'Steady stomp!', 'Roll forward!'],
-      fox: ['Sneaky dash!', 'Tail swish!', 'Quick feint!'],
-      dragon: ['Wing flap!', 'Tail spin!', 'Puff of steam!'],
-      starcat: ['Star swipe!', 'Moon pounce!', 'Twinkle dash!']
+      rice: ['Headband charge!', 'Pace push!', 'Onigiri tackle!'],
+      boba: ['Bubble pop!', 'Wink dash!', 'Pearl spin!'],
+      toast: ['Crusty bump!', 'Slow and steady!', 'Toast stomp!'],
+      pea: ['Pod chop!', 'Ninja dash!', 'Pea-yah!'],
+      ice: ['Chilly hug!', 'Sprinkle toss!', 'Frosty spin!'],
+      hawthorn: ['Double bounce!', 'Sweet strike!', 'Team tackle!']
     },
     special: {
-      bunny: 'Moon Hop',
-      cat: 'Whisker Blitz',
-      bear: 'Honey Slam',
-      fox: 'Ember Feint',
-      dragon: 'Mist Breath',
-      starcat: 'Shooting Star'
+      rice: 'Rice Ball Rush',
+      boba: 'Pearl Pop',
+      toast: 'Butter Slam',
+      pea: 'Pod Feint',
+      ice: 'Brain Freeze',
+      hawthorn: 'Hawthorn Barrage'
     },
     cheer: ['You got this!', 'Go go go!', 'Show them your training!', 'Full power!', 'I believe in you!', 'Like we practiced!']
   };

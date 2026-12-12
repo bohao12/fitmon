@@ -98,8 +98,8 @@ export default {
   height: 180px;
 }
 .petimg {
-  width: 200px;
-  height: 200px;
+  width: 192px;
+  height: 192px;
 }
 .stars {
   color: #f5b400;

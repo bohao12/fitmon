@@ -30,11 +30,11 @@ export default {
     any: 0,
     full: false,
     sendLine: '',
-    L: { name: 'Mochi', toSend: 'energy to send', start: 'Start', full: '' }
+    L: { name: 'Tri', toSend: 'energy to send', start: 'Start', full: '' }
   },
   onInit() {
     this.L = {
-      name: tr(this, 'pet.name', 'Mochi'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start'),
+      name: tr(this, 'pet.name', 'Tri'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start'),
       full: tr(this, 'home.full', 'Watch nearly full: send workouts'),
       toSendN: tr(this, 'home.toSendN', '· {n} waiting')
     }
