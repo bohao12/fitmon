@@ -98,6 +98,38 @@
     luna: {
       passive: { id: 'starlight', name: 'Sugar Rush', desc: 'Once per battle, below 30% HP: heals 20% HP and fills the skill meter.' },
       active: { id: 'shootingstar', name: 'Hawthorn Barrage', desc: 'Three candied strikes of 0.8x damage that cannot be dodged.' }
+    },
+    bao: {
+      passive: { id: 'deepbreath', name: 'Deep Breath', desc: 'Every third normal attack heals 2% HP.' },
+      active: { id: 'steamblanket', name: 'Steam Blanket', desc: '1.2x damage that can\'t be dodged, then a steam shield that blocks 8% of max HP.' }
+    },
+    kueh: {
+      passive: { id: 'splittime', name: 'Split Time', desc: 'Every third action adds 30 to the skill meter.' },
+      active: { id: 'layerdash', name: 'Layer Dash', desc: 'Three quick strikes of 0.65x damage that can\'t be dodged.' }
+    },
+    yolk: {
+      passive: { id: 'earlybird', name: 'Early Bird', desc: 'Starts every battle with the skill meter 40% full.' },
+      active: { id: 'sunrise', name: 'Sunrise Sprint', desc: '1.6x damage that can\'t be dodged, and acts again sooner.' }
+    },
+    taro: {
+      passive: { id: 'quietstrength', name: 'Quiet Strength', desc: 'Each hit taken stores strength (up to 3): +0.2x on the next skill each.' },
+      active: { id: 'tarotoss', name: 'Taro Toss', desc: '1.6x damage that can\'t be dodged, plus stored strength.' }
+    },
+    ebi: {
+      passive: { id: 'springtail', name: 'Spring Tail', desc: 'Dodging an attack adds 30 to the skill meter.' },
+      active: { id: 'hurdlehop', name: 'Hurdle Hop', desc: '2.1x damage that can\'t be dodged; +25% chance to dodge the next attack.' }
+    },
+    duri: {
+      passive: { id: 'spikyguard', name: 'Spiky Guard', desc: 'Returns 10% of the damage it takes to the attacker.' },
+      active: { id: 'goldengloves', name: 'Golden Gloves', desc: 'Two heavy punches of 1x damage that can\'t be dodged.' }
+    },
+    kopi: {
+      passive: { id: 'secondwind', name: 'Second Wind', desc: 'Once per battle, when dropping below half HP: heals 12% HP.' },
+      active: { id: 'kopikick', name: 'Kopi Kick', desc: '1.4x damage that can\'t be dodged, and its next two actions come faster.' }
+    },
+    yue: {
+      passive: { id: 'moonphase', name: 'Moon Phase', desc: 'Before each of its actions, alternately gains a 3% HP shield or 10 skill meter.' },
+      active: { id: 'lunarwaltz', name: 'Lunar Waltz', desc: '1.9x damage that can\'t be dodged, healing 30% of the damage dealt.' }
     }
   };
   var NO_SKILLS = { passive: { id: '', name: '', desc: '' }, active: { id: 'basic', name: 'Power Hit', desc: '2x damage that can\'t be dodged.' } };
@@ -109,8 +141,14 @@
     return {
       name: spec.name || '', pet: spec.pet, stats: stats, hp: hp, maxHp: hp, next: interval(stats),
       passive: sk.passive.id, active: sk.active.id, activeName: sk.active.name, passiveName: sk.passive.name,
-      meter: sk.passive.id === 'headstart' ? METER_MAX / 2 : 0,
-      stunned: false, starUsed: false
+      meter: sk.passive.id === 'headstart' ? METER_MAX / 2 : sk.passive.id === 'earlybird' ? 40 : 0,
+      stunned: false, starUsed: false,
+      shield: 0,   // HP of damage blocked before HP is lost (Steam Blanket, Moon Phase)
+      count: 0,    // own actions so far (Split Time, Moon Phase) / normal attacks (Deep Breath)
+      stored: 0,   // Quiet Strength stacks
+      hop: false,  // Hurdle Hop: dodge bonus against the next attack
+      fast: 0,     // Kopi Kick: faster actions left
+      windUsed: false
     };
   }
 
@@ -132,16 +170,26 @@
 
   // One strike from A to T. Returns { dodged, crit, dmg }.
   function strike(b, A, T, mult, canDodge) {
-    var dodge = dodgeChance(A.stats, T.stats) + (T.passive === 'bouncy' ? 0.06 : 0);
-    if (canDodge && nextRandom(b) < dodge) return { dodged: true, crit: false, dmg: 0 };
+    var dodge = dodgeChance(A.stats, T.stats) + (T.passive === 'bouncy' ? 0.06 : 0) + (T.hop ? 0.25 : 0);
+    if (canDodge) T.hop = false;
+    if (canDodge && nextRandom(b) < dodge) {
+      if (T.passive === 'springtail') T.meter = Math.min(METER_MAX, T.meter + 30);
+      return { dodged: true, crit: false, dmg: 0 };
+    }
     var roll = 1 - TUNE.dmgRoll + 2 * TUNE.dmgRoll * nextRandom(b);
     var sly = A.passive === 'sly';
     var crit = nextRandom(b) < critChance(A.stats) + (sly ? 0.06 : 0);
     var dmg = baseDamage(A.stats) * roll * mult * (crit ? (sly ? 1.7 : 1.5) : 1) * (T.passive === 'thickfur' ? 0.94 : 1);
     dmg = Math.max(1, Math.round(dmg));
+    var blocked = Math.min(T.shield, dmg);
+    T.shield -= blocked;
+    dmg -= blocked;
     T.hp = Math.max(0, T.hp - dmg);
     T.meter = Math.min(METER_MAX, T.meter + METER_PER_HIT);
-    return { dodged: false, crit: crit, dmg: dmg };
+    if (T.passive === 'quietstrength' && dmg > 0) T.stored = Math.min(3, T.stored + 1);
+    // Spiky Guard hurts the attacker back, but never knocks it out.
+    if (T.passive === 'spikyguard' && dmg > 0 && A.hp > 1) A.hp = Math.max(1, A.hp - Math.max(1, Math.round(dmg * 0.1)));
+    return { dodged: false, crit: crit, dmg: dmg, blocked: blocked };
   }
 
   function heal(F, share) {
@@ -159,6 +207,14 @@
       case 'emberfeint': hits.push(strike(b, A, T, 1.4, false)); T.stunned = true; return 0;
       case 'mistbreath': hits.push(strike(b, A, T, 1.7, false)); return heal(A, 0.06);
       case 'shootingstar': for (i = 0; i < 3 && T.hp > 0; i++) hits.push(strike(b, A, T, 0.8, false)); return 0;
+      case 'steamblanket': hits.push(strike(b, A, T, 1.2, false)); A.shield += Math.round(A.maxHp * 0.08); return 0;
+      case 'layerdash': for (i = 0; i < 3 && T.hp > 0; i++) hits.push(strike(b, A, T, 0.65, false)); return 0;
+      case 'sunrise': hits.push(strike(b, A, T, 1.6, false)); A.next -= interval(A.stats) * 0.5; return 0;
+      case 'tarotoss': hits.push(strike(b, A, T, 1.6 + 0.2 * A.stored, false)); A.stored = 0; return 0;
+      case 'hurdlehop': hits.push(strike(b, A, T, 2.1, false)); A.hop = true; return 0;
+      case 'goldengloves': hits.push(strike(b, A, T, 1, false)); if (T.hp > 0) hits.push(strike(b, A, T, 1, false)); return 0;
+      case 'kopikick': hits.push(strike(b, A, T, 1.4, false)); A.fast = 2; return 0;
+      case 'lunarwaltz': var h = strike(b, A, T, 1.9, false); hits.push(h); return heal(A, h.dmg * 0.3 / A.maxHp);
       default: hits.push(strike(b, A, T, 2, false)); return 0;
     }
   }
@@ -176,6 +232,14 @@
     var A = b.f[actor], T = b.f[target];
     var hits = [], healed = [0, 0], kind, skill = '', passive = null;
 
+    if (!A.stunned) {
+      A.count++;
+      if (A.passive === 'splittime' && A.count % 3 === 0) A.meter = Math.min(METER_MAX, A.meter + 30);
+      if (A.passive === 'moonphase') {
+        if (A.count % 2) A.shield += Math.round(A.maxHp * 0.03);
+        else A.meter = Math.min(METER_MAX, A.meter + 10);
+      }
+    }
     if (A.stunned) {
       A.stunned = false;
       kind = 'stunned';
@@ -189,9 +253,15 @@
       A.meter = Math.min(METER_MAX, A.meter + METER_PER_ACTION);
       kind = 'attack';
       hits.push(strike(b, A, T, 1, true));
+      if (A.passive === 'deepbreath' && ++A.stored % 3 === 0 && A.hp > 0) healed[actor] += heal(A, 0.02);
     }
 
     if (A.passive === 'regen' && kind !== 'stunned' && A.hp > 0) healed[actor] += heal(A, 0.012);
+    if (T.passive === 'secondwind' && !T.windUsed && T.hp > 0 && T.hp < T.maxHp * 0.5) {
+      T.windUsed = true;
+      healed[target] += heal(T, 0.12);
+      passive = { side: target, name: T.passiveName };
+    }
     if (T.passive === 'starlight' && !T.starUsed && T.hp > 0 && T.hp < T.maxHp * 0.3) {
       T.starUsed = true;
       healed[target] += heal(T, 0.2);
@@ -199,7 +269,8 @@
       passive = { side: target, name: T.passiveName };
     }
 
-    A.next += interval(A.stats);
+    A.next += interval(A.stats) * (A.fast > 0 ? 0.75 : 1);
+    if (A.fast > 0 && kind !== 'skill') A.fast--;
     b.actions++;
 
     var timeout = false;

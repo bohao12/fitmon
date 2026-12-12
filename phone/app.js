@@ -554,6 +554,14 @@
     emberfeint: { shot: 'flame', hit: 'flame' },
     mistbreath: { shot: 'mist', hit: 'mist' },
     shootingstar: { fall: 'star', hit: 'burst' },
+    steamblanket: { shot: 'mist', hit: 'mist' },
+    layerdash: { move: 'dash', hit: 'slash' },
+    sunrise: { move: 'dash', hit: 'burst' },
+    tarotoss: { move: 'hop', hit: 'burst', big: true },
+    hurdlehop: { move: 'hop', hit: 'slash' },
+    goldengloves: { move: 'lunge', hit: 'burst', big: true },
+    kopikick: { move: 'dash', hit: 'burst' },
+    lunarwaltz: { fall: 'star', hit: 'burst', big: true },
     duel: { move: 'lunge', hit: 'burst' }
   };
   const IMPACT = 260; // ms from the start of a move to the first hit landing

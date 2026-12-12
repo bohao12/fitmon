@@ -89,7 +89,11 @@
   var PETS = [
     { pet: 'kuma', w: 3, shape: [1.3, 1, 0.7], minTier: 1 }, { pet: 'kumo', w: 3, shape: [0.8, 0.9, 1.3], minTier: 1 },
     { pet: 'mochi', w: 3, shape: [1, 1, 1], minTier: 1 }, { pet: 'kitsu', w: 2, shape: [0.9, 1.3, 0.8], minTier: 2 },
-    { pet: 'pistachio', w: 2, shape: [1.2, 0.9, 0.9], minTier: 2 }, { pet: 'luna', w: 1, shape: [1, 1, 1], minTier: 4 }
+    { pet: 'pistachio', w: 2, shape: [1.2, 0.9, 0.9], minTier: 2 }, { pet: 'luna', w: 1, shape: [1, 1, 1], minTier: 4 },
+    { pet: 'bao', w: 3, shape: [1.3, 0.8, 0.9], minTier: 1 }, { pet: 'kueh', w: 3, shape: [0.9, 0.8, 1.3], minTier: 1 },
+    { pet: 'yolk', w: 3, shape: [1, 0.8, 1.2], minTier: 1 }, { pet: 'taro', w: 3, shape: [0.9, 1.3, 0.8], minTier: 1 },
+    { pet: 'ebi', w: 2, shape: [0.9, 0.9, 1.3], minTier: 2 }, { pet: 'duri', w: 2, shape: [1, 1.3, 0.7], minTier: 2 },
+    { pet: 'kopi', w: 2, shape: [1.3, 0.9, 0.8], minTier: 2 }, { pet: 'yue', w: 1, shape: [1.1, 1, 1], minTier: 4 }
   ];
   var FIRST = ['Aki', 'Bea', 'Cai', 'Dev', 'Elo', 'Fen', 'Gia', 'Hal', 'Ivo', 'Jin', 'Kai', 'Lux', 'Mei', 'Nao', 'Oto', 'Pia', 'Quin', 'Rio', 'Suri', 'Tae', 'Uma', 'Vik', 'Wren', 'Yuki', 'Zed'];
   var TITLES = ['Park Ruler', 'Street Sprinter', 'Block Captain', 'Trail Boss', 'Corner Champ', 'Plaza Keeper', 'Riverside Ace', 'Hill Master'];

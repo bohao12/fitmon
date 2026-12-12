@@ -1,0 +1,27 @@
+﻿// Proposals only. No changes to game balance or saved data.
+module.exports={
+  bao:{zh:'笼笼包',tag:'稳稳呼吸',lean:'stamina',
+    passive:['Deep Breath','深呼吸','Heal 3% of max HP after every third basic attack.'],
+    active:['Steam Blanket','蒸汽罩','Gain a shield worth 18% of max HP for two enemy turns.']},
+  kueh:{zh:'层层糕',tag:'分秒必争',lean:'speed',
+    passive:['Split Time','精准分段','Every third turn starts with 20% action meter.'],
+    active:['Layer Dash','千层冲刺','Strike three times for 45% damage each.']},
+  yolk:{zh:'早安蛋',tag:'晨跑先锋',lean:'speed',
+    passive:['Early Bird','早起鸟','Start the battle with 30% action meter.'],
+    active:['Sunrise Sprint','朝阳快跑','Deal 110% damage and gain 25% action meter.']},
+  taro:{zh:'芋圆宝',tag:'害羞大力士',lean:'power',
+    passive:['Quiet Strength','默默蓄力','Each hit taken boosts the next skill by 8%, up to three stacks.'],
+    active:['Taro Toss','芋圆抛投','Deal 155% damage and clear the stored strength.']},
+  ebi:{zh:'弹弹虾',tag:'飞跃栏架',lean:'speed',
+    passive:['Spring Tail','弹力虾尾','After a dodge, gain 20% action meter.'],
+    active:['Hurdle Hop','凌空跨栏','Deal 125% damage and raise dodge chance by 20 points for one turn.']},
+  duri:{zh:'榴小拳',tag:'外刚内软',lean:'power',
+    passive:['Spiky Guard','尖刺护甲','Return 10% of direct damage taken, excluding other counters.'],
+    active:['Golden Gloves','黄金双拳','Land two punches for 80% damage each.']},
+  kopi:{zh:'咖啡仔',tag:'夜跑不困',lean:'stamina',
+    passive:['Second Wind','再来一杯','Once below half HP, restore 12% of max HP.'],
+    active:['Kopi Kick','南洋提神','Deal 105% damage and gain 15% speed for two turns.']},
+  yue:{zh:'月团仙',tag:'踏月起舞',lean:'stamina',
+    passive:['Moon Phase','月相轮转','Alternate a small shield (6% max HP) and 15% action meter at turn start.'],
+    active:['Lunar Waltz','月华圆舞','Deal 140% damage and heal for 30% of damage dealt.']}
+};

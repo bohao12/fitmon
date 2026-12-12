@@ -742,3 +742,25 @@ test('the personal best bonus does not depend on scan order', () => {
   assert.equal(a.best, 40); assert.equal(b.best, 40);
   assert.equal(a.paid, b.paid);
 });
+
+test('every pet has skills, starting stats, a capsule slot, Chinese text and a watch name', async () => {
+  const R = await import('../../watch/src/common/rules.js');
+  const fs = require('fs'), path = require('path');
+  const zhSrc = fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8');
+  const watchEn = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'watch', 'src', 'i18n', 'defaults.json'), 'utf8')).pets;
+  const watchZh = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'watch', 'src', 'i18n', 'zh-CN.json'), 'utf8')).pets;
+  const Lines = require('../battle-lines.js');
+  assert.deepEqual(R.CAPSULE_PETS, Gacha.CAPSULE_PETS);
+  assert.equal(ROSTER.length, 14);
+  for (const p of ROSTER) {
+    const sk = Battle.skillsOf(p.id);
+    assert.ok(sk.passive.id && sk.active.id !== 'basic', p.id + ' skills');
+    assert.ok(zhSrc.includes(sk.passive.id + ": ['") && zhSrc.includes(sk.active.id + ": ['"), p.id + ' skill zh');
+    assert.ok(zhSrc.includes(' ' + p.id + ": ['"), p.id + ' name zh');
+    assert.notDeepEqual(Gacha.baseStats(p.id), { sta: 4, pow: 4, spd: 4, rank: 1 }, p.id + ' stats');
+    assert.ok(Gacha.CAPSULE_PETS.some(c => c[0] === p.id && c[1] === p.rarity), p.id + ' capsule');
+    assert.ok(watchEn[p.id] && watchZh[p.id], p.id + ' watch names');
+    assert.equal(Lines.attack[p.kind].length, 3, p.kind + ' shouts');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', '..', 'watch', 'src', 'common', 'pets', p.id + '.png')), p.id + ' watch picture');
+  }
+});

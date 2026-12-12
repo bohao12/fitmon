@@ -20,7 +20,15 @@
       toast: ['Crusty bump!', 'Slow and steady!', 'Toast stomp!'],
       pea: ['Pod chop!', 'Ninja dash!', 'Pea-yah!'],
       ice: ['Chilly hug!', 'Sprinkle toss!', 'Frosty spin!'],
-      hawthorn: ['Double bounce!', 'Sweet strike!', 'Team tackle!']
+      hawthorn: ['Double bounce!', 'Sweet strike!', 'Team tackle!'],
+      bun: ['Breathe in, punch out!', 'Steamy bump!', 'Soft but strong!'],
+      layers: ['On schedule!', 'Lap split!', 'Layer by layer!'],
+      egg: ['Good morning!', 'Peep peep dash!', 'Rise and shine!'],
+      yam: ['Um... here goes!', 'Little lift!', 'Taro power!'],
+      prawn: ['Over the hurdle!', 'Tail flick!', 'Leap!'],
+      durian: ['Spiky jab!', 'One-two!', 'Thorny hook!'],
+      coffee: ['Wide awake!', 'Night pace!', 'Extra shot!'],
+      mooncake: ['Moonlit spin!', 'Ribbon twirl!', 'Full moon!']
     },
     special: {
       rice: 'Rice Ball Rush',
@@ -28,7 +36,9 @@
       toast: 'Butter Slam',
       pea: 'Pod Feint',
       ice: 'Brain Freeze',
-      hawthorn: 'Hawthorn Barrage'
+      hawthorn: 'Hawthorn Barrage',
+      bun: 'Steam Blanket', layers: 'Layer Dash', egg: 'Sunrise Sprint', yam: 'Taro Toss',
+      prawn: 'Hurdle Hop', durian: 'Golden Gloves', coffee: 'Kopi Kick', mooncake: 'Lunar Waltz'
     },
     cheer: ['You got this!', 'Go go go!', 'Show them your training!', 'Full power!', 'I believe in you!', 'Like we practiced!']
   };

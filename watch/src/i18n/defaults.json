@@ -6,5 +6,5 @@
   "summary": {"title": "Great job!", "done": "Done", "avg": "avg", "notSaved": "Could not save this workout", "demo": "Demo workout: no energy kept", "waiting": "energy waiting for your phone", "send": "To phone", "retry": "Save again", "bonus": "Counts for bonuses!", "short": "Bonuses need 10 min in a heart-rate zone", "capsule": "Daily capsule! Tap it"},
   "sync": {"hint": "Scan with FitMon on your phone", "sent": "Scanned", "empty": "Nothing to send", "demo": "Demo: no energy", "next": "Next", "again": "Sent before", "failed": "Could not save. Tap again.", "old": "This watch can't show QR codes. Update the watch system.", "back": "Back", "left": "{n} to send"},
   "capsule": {"title": "Daily capsule!", "tap": "Tap to open", "got": "You got {name}!", "keep": "Scan to your phone to keep it"},
-  "pets": {"mochi": "Tri", "kumo": "Boba", "kuma": "Loaf", "kitsu": "Snap", "pistachio": "Frost", "luna": "Tang & Pip"}
+  "pets": {"mochi": "Tri", "kumo": "Boba", "kuma": "Loaf", "kitsu": "Snap", "pistachio": "Frost", "luna": "Tang & Pip", "bao": "Bao", "kueh": "Kueh", "yolk": "Sunny", "taro": "Taro", "ebi": "Ebi", "duri": "Duri", "kopi": "Kopi", "yue": "Yue"}
 }
