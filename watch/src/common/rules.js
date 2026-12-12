@@ -159,7 +159,7 @@ export function normalizeState(raw) {
 // odds as a normal summon) adds exactly the same pet when it scans the workout. Capsules don't count
 // for the phone's pity. Keep CAPSULE_PETS and capsulePet in step with phone/gacha.js.
 export const CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3],
-  ['bao', 1], ['kueh', 1], ['yolk', 1], ['taro', 1], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]]
+  ['bao', 1], ['kueh', 1], ['yolk', 2], ['taro', 2], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]]
 export function capsulePet(id) {
   let h = 0x811c9dc5
   const s = 'capsule:' + String(id || '')

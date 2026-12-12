@@ -109,11 +109,11 @@
     },
     yolk: {
       passive: { id: 'earlybird', name: 'Early Bird', desc: 'Starts every battle with the skill meter 40% full.' },
-      active: { id: 'sunrise', name: 'Sunrise Sprint', desc: '1.6x damage that can\'t be dodged, and acts again sooner.' }
+      active: { id: 'sunrise', name: 'Sunrise Sprint', desc: '1.9x damage that can\'t be dodged, and acts again sooner.' }
     },
     taro: {
-      passive: { id: 'quietstrength', name: 'Quiet Strength', desc: 'Each hit taken stores strength (up to 3): +0.2x on the next skill each.' },
-      active: { id: 'tarotoss', name: 'Taro Toss', desc: '1.6x damage that can\'t be dodged, plus stored strength.' }
+      passive: { id: 'quietstrength', name: 'Quiet Strength', desc: 'Each hit taken stores strength (up to 3): +0.25x on the next skill each.' },
+      active: { id: 'tarotoss', name: 'Taro Toss', desc: '1.8x damage that can\'t be dodged, plus stored strength.' }
     },
     ebi: {
       passive: { id: 'springtail', name: 'Spring Tail', desc: 'Dodging an attack adds 30 to the skill meter.' },
@@ -209,8 +209,8 @@
       case 'shootingstar': for (i = 0; i < 3 && T.hp > 0; i++) hits.push(strike(b, A, T, 0.8, false)); return 0;
       case 'steamblanket': hits.push(strike(b, A, T, 1.2, false)); A.shield += Math.round(A.maxHp * 0.08); return 0;
       case 'layerdash': for (i = 0; i < 3 && T.hp > 0; i++) hits.push(strike(b, A, T, 0.65, false)); return 0;
-      case 'sunrise': hits.push(strike(b, A, T, 1.6, false)); A.next -= interval(A.stats) * 0.5; return 0;
-      case 'tarotoss': hits.push(strike(b, A, T, 1.6 + 0.2 * A.stored, false)); A.stored = 0; return 0;
+      case 'sunrise': hits.push(strike(b, A, T, 1.9, false)); A.next -= interval(A.stats) * 0.5; return 0;
+      case 'tarotoss': hits.push(strike(b, A, T, 1.8 + 0.25 * A.stored, false)); A.stored = 0; return 0;
       case 'hurdlehop': hits.push(strike(b, A, T, 2.1, false)); A.hop = true; return 0;
       case 'goldengloves': hits.push(strike(b, A, T, 1, false)); if (T.hp > 0) hits.push(strike(b, A, T, 1, false)); return 0;
       case 'kopikick': hits.push(strike(b, A, T, 1.4, false)); A.fast = 2; return 0;

@@ -27,8 +27,8 @@
     mochi: [5, 4, 5], kumo: [3, 4, 7], kuma: [7, 4, 3],
     kitsu: [5, 8, 6], pistachio: [8, 5, 6],
     luna: [9, 9, 9],
-    bao: [7, 3, 4], kueh: [4, 3, 7], yolk: [5, 3, 6], taro: [4, 7, 3],
-    ebi: [5, 5, 9], duri: [6, 9, 4], kopi: [9, 5, 5],
+    bao: [7, 3, 4], kueh: [4, 3, 7],
+    yolk: [6, 4, 9], taro: [5, 10, 4], ebi: [5, 5, 9], duri: [6, 9, 4], kopi: [9, 5, 5],
     yue: [10, 8, 9]
   };
 
@@ -122,7 +122,7 @@
   // Must give exactly what watch/src/common/rules.js capsulePet gives (a test checks they agree).
   // Keep in step with watch/src/common/rules.js (the watch shows the same pet the phone adds).
   var CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3],
-    ['bao', 1], ['kueh', 1], ['yolk', 1], ['taro', 1], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]];
+    ['bao', 1], ['kueh', 1], ['yolk', 2], ['taro', 2], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]];
   function capsulePet(id) {
     var h = 0x811c9dc5, s = 'capsule:' + String(id || ''), i;
     for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }

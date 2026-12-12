@@ -18,7 +18,7 @@ npm install
 npm run build
 ```
 
-The package lands in `watch/dist/com.pulsepal.watch.debug.0.1.6.rpk`. Install it with AstroBox.
+The package lands in `watch/dist/com.pulsepal.watch.debug.0.1.7.rpk`. Install it with AstroBox.
 
 ## Run it on your phone
 

@@ -752,6 +752,7 @@ test('every pet has skills, starting stats, a capsule slot, Chinese text and a w
   const Lines = require('../battle-lines.js');
   assert.deepEqual(R.CAPSULE_PETS, Gacha.CAPSULE_PETS);
   assert.equal(ROSTER.length, 14);
+  assert.deepEqual([1, 2, 3].map(r => ROSTER.filter(p => p.rarity === r).length), [5, 7, 2]);
   for (const p of ROSTER) {
     const sk = Battle.skillsOf(p.id);
     assert.ok(sk.passive.id && sk.active.id !== 'basic', p.id + ' skills');
