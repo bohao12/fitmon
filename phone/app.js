@@ -241,7 +241,8 @@
     const sk = B.skillsOf(id), p = G.look(id);
     return `<div class="skill"><span class="tag act">${t('Active')}</span><b>${sk.active.name}</b><small>${sk.active.desc}</small></div>` +
       `<div class="skill"><span class="tag pas">${t('Passive')}</span><b>${sk.passive.name}</b><small>${sk.passive.desc}</small></div>` +
-      `<p class="note">${t('{pet} is {stars}. Rarer pets have stronger skills.', { pet: p.name, stars: '★'.repeat(p.rarity) })}</p>`;
+      (sk.third ? `<div class="skill"><span class="tag sig">${t('Signature')}</span><b>${sk.third.name}</b><small>${sk.third.desc}</small></div>` : '') +
+      `<p class="note">${t('{pet} is {stars}. Rarer pets start with higher stats; skills are equally strong, so training decides who wins.', { pet: p.name, stars: '★'.repeat(p.rarity) })}</p>`;
   }
   function renderTeam() {
     $('team').innerHTML = R.map(g => {
@@ -632,7 +633,7 @@
       const r = commit(S => G.finishBotFight(S, f.bot, won, f.fid));
       if (r.reason === 'settled' || r.away) note = t('This fight was already counted as left (FitMon was opened in another tab).');
       else if (!r.ok) { note = t('This result couldn\'t be saved on this phone. Free up space, then tap Save result.'); f.unsaved = true; }
-      else if (!won) note = t('Train every day (or bring a pet with stronger skills) and come back.');
+      else if (!won) note = t('Train every day (or bring a pet whose skills suit this fight) and come back.');
       else note = r.firstWin ? t('First win! +{n} energy.', { n: r.reward }) + (f.bot + 1 < B.BOTS.length ? t(' Next bot unlocked.') : t(' Ladder cleared!')) : t('You won.');
     } else {
       won = f.duel.won;

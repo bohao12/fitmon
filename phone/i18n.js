@@ -55,7 +55,8 @@
     // team and skills
     'Your team': '我的队伍', 'Tap a pet to make it your partner. Your partner trains, battles and runs on your watch.': '点一只萌宠设为搭档。搭档会训练、对战，还会在手表上陪你跑步。',
     'Partner': '搭档', 'Summon to unlock': '召唤解锁', 'Skills': '技能', '{pet}\'s skills': '{pet} 的技能', 'Active': '主动', 'Passive': '被动',
-    '{pet} is {stars}. Rarer pets have stronger skills.': '{pet} 是 {stars}。越稀有的萌宠技能越强。',
+    '{pet} is {stars}. Rarer pets start with higher stats; skills are equally strong, so training decides who wins.': '{pet} 是 {stars}。越稀有的萌宠初始属性越高；技能强度相同，训练决定胜负。',
+    'Signature': '专属',
     '{pet} is your partner now': '{pet} 现在是你的搭档',
     // battle tab
     'Area leaders near you': '附近的区域霸主', 'Use my location': '使用我的位置', 'Following you': '正在跟随你的位置',
@@ -91,7 +92,7 @@
     '{pet} is stunned and loses a turn!': '{pet} 被晕住了，跳过一回合！', 'You': '你',
     'Your minute {n}:': '你的第 {n} 分钟：', '{name}’s minute {n}:': '{name} 的第 {n} 分钟：', 'effort {e}': '努力值 {e}', ', huge!': '，超猛！',
     'Best 10 minutes: you {a} · {name} {b}': '最佳 10 分钟：你 {a} · {name} {b}',
-    'Train every day (or bring a pet with stronger skills) and come back.': '每天坚持训练（或者换一只技能更强的萌宠）再来吧。',
+    'Train every day (or bring a pet whose skills suit this fight) and come back.': '每天坚持训练（或者换一只技能更适合这场的萌宠）再来吧。',
     'First win! +{n} energy.': '首胜！+{n} 能量。', ' Next bot unlocked.': '下一个对手已解锁。', ' Ladder cleared!': '练习赛全部通关！', 'You won.': '你赢了。',
     'You lead this area now! +{n} energy. Your workout is the record to beat.': '你成为这片区域的霸主了！+{n} 能量。你的运动成为新的纪录。',
     'Your best 10 minutes were not enough. Challenge again and push harder.': '你的最佳 10 分钟还差一点。再挑战一次，加把劲！',
@@ -196,20 +197,35 @@
       ebi: ['弹弹虾', '飞跃栏架'], duri: ['榴小拳', '外刚内软'], kopi: ['咖啡仔', '夜跑不困'], yue: ['月团仙', '踏月起舞']
     },
     skills: {
-      bouncy: ['轻快步', '闪避率 +6%。'], moonhop: ['饭团冲刺', '飞身冲刺：1.8 倍伤害，无法闪避。'],
-      headstart: ['抢跑', '每场战斗开始时技能条就有一半。'], blitz: ['珍珠连射', '两次快速珍珠射击，每次 1.1 倍伤害。'],
-      thickfur: ['厚吐司边', '受到的伤害减少 6%。'], honeyslam: ['黄油猛击', '1.5 倍伤害，无法闪避，然后回复 5% 生命。'],
-      sly: ['忍者专注', '暴击率 +6%；暴击伤害从 1.5 倍提高到 1.7 倍。'], emberfeint: ['豆荚虚招', '1.4 倍伤害，无法闪避，对手跳过下一回合。'],
-      regen: ['清凉回复', '每次自己行动后回复 1.2% 生命。'], mistbreath: ['冰爽冲击', '1.7 倍伤害，无法闪避，然后回复 6% 生命。'],
-      starlight: ['糖分爆发', '每场一次，生命低于 30% 时：回复 20% 生命并充满技能条。'], shootingstar: ['糖葫连串', '三次糖葫打击，每次 0.8 倍伤害，无法闪避。'],
-      deepbreath: ['深呼吸', '每第三次普通攻击回复 2% 生命。'], steamblanket: ['蒸汽罩', '1.2 倍伤害，无法闪避，然后获得相当于 8% 最大生命的蒸汽护盾。'],
-      splittime: ['精准分段', '每第三次行动技能条 +30。'], layerdash: ['千层冲刺', '三次快速打击，每次 0.65 倍伤害，无法闪避。'],
-      earlybird: ['早起鸟', '每场战斗开始时技能条已有 40%。'], sunrise: ['朝阳快跑', '1.9 倍伤害，无法闪避，并更快再次行动。'],
-      quietstrength: ['默默蓄力', '每次受到攻击蓄力一层（最多 3 层）：下次技能每层 +0.25 倍。'], tarotoss: ['芋圆抛投', '1.8 倍伤害，无法闪避，再加上蓄力。'],
-      springtail: ['弹力虾尾', '闪避攻击后技能条 +30。'], hurdlehop: ['凌空跨栏', '2.1 倍伤害，无法闪避；下一次闪避率 +25%。'],
-      spikyguard: ['尖刺护甲', '把受到伤害的 10% 反弹给攻击者。'], goldengloves: ['黄金双拳', '两记重拳，每次 1 倍伤害，无法闪避。'],
-      secondwind: ['再来一杯', '每场一次，生命降到一半以下时：回复 12% 生命。'], kopikick: ['南洋提神', '1.4 倍伤害，无法闪避，接下来两次行动更快。'],
-      moonphase: ['月相轮转', '每次行动前轮流获得 3% 生命的护盾或 10 技能条。'], lunarwaltz: ['月华圆舞', '1.9 倍伤害，无法闪避，回复造成伤害的 30%。'],
+      // Descriptions are templates: {a}, {b}, {n} are filled with the skill's numbers (battle.js).
+      bouncy: ['稳定配速', '每次行动伤害 +{a}%，最多叠加 10 次。'], moonhop: ['饭团冲刺', '{a} 倍伤害，无法闪避；生命越满，最多再加 {b} 倍。'],
+      secondlap: ['第二圈', '每场一次，受到致命一击时保留 1 点生命。'],
+      headstart: ['抢跑', '每场战斗开始时技能条已有 {a}%。'], blitz: ['珍珠连射', '{n} 次快速珍珠射击，每次 0.7 倍伤害。'],
+      sugarhigh: ['糖分冲刺', '每颗命中的珍珠回复 10 技能条。'],
+      thickfur: ['厚吐司边', '受到的伤害减少 {a}%。'], honeyslam: ['黄油猛击', '1.2 倍伤害，无法闪避，再加最大生命 {a}% 的伤害，然后回复 5% 生命。'],
+      toastywall: ['烤面包墙', '每场战斗受到的第一次攻击无伤害。'],
+      deepbreath: ['深呼吸', '每第三次普通攻击回复 {a}% 生命。'], steamblanket: ['蒸汽罩', '1.2 倍伤害，无法闪避，然后获得最大生命 {a}% 的蒸汽护盾。'],
+      steamvent: ['蒸汽爆发', '蒸汽护盾破裂时，对攻击者造成 0.8 倍伤害。'],
+      splittime: ['精准分段', '每第三次行动技能条 +{a}。'], layerdash: ['千层冲刺', '{n} 次快速打击，每次 0.65 倍伤害，无法闪避。'],
+      negativesplit: ['后程加速', '精准分段触发时，层层糕也会更快行动。'],
+      sly: ['忍者专注', '暴击率 +{a}%；暴击伤害从 1.5 倍提高到 1.7 倍。'], emberfeint: ['豆荚虚招', '{a} 倍伤害，无法闪避，对手跳过下一回合。'],
+      shadowstep: ['影步', '暴击后，下一次闪避率 +25%。'],
+      regen: ['清凉回复', '每次自己行动后回复 {a}% 生命。'], mistbreath: ['冰爽冲击', '{a} 倍伤害，无法闪避，然后回复 6% 生命。'],
+      brainchill: ['冰镇', '冰爽冲击还会让对手的下一次行动变慢。'],
+      earlybird: ['早起鸟', '每场战斗开始时技能条已有 {a}%。'], sunrise: ['朝阳快跑', '{a} 倍伤害，无法闪避，并更快再次行动。'],
+      sunbeam: ['阳光', '每次使用技能，本场伤害 +10%。'],
+      quietstrength: ['默默蓄力', '每次受到攻击蓄力一层（最多 {n} 层）：下次技能每层 +0.25 倍。'], tarotoss: ['芋圆抛投', '{a} 倍伤害，无法闪避，再加上蓄力。'],
+      unshakable: ['稳如芋', '每层蓄力还让受到的伤害减少 4%。'],
+      springtail: ['弹力虾尾', '闪避攻击后技能条 +{a}。'], hurdlehop: ['凌空跨栏', '{a} 倍伤害，无法闪避；下一次闪避率 +25%。'],
+      tailcounter: ['虾尾反击', '闪避攻击后，甩尾反击 0.6 倍伤害。'],
+      spikyguard: ['尖刺护甲', '把受到伤害的 {a}% 反弹给攻击者。'], goldengloves: ['黄金双拳', '两记重拳，每次 {a} 倍伤害，无法闪避。'],
+      thornburst: ['榴莲爆刺', '生命低于 40% 时，尖刺护甲反弹加倍。'],
+      secondwind: ['再来一杯', '每场一次，生命降到一半以下时：回复 {a}% 生命。'], kopikick: ['南洋提神', '{a} 倍伤害，无法闪避，接下来两次行动更快。'],
+      refill: ['续杯', '再来一杯可以触发两次（第二次在生命低于四分之一时）。'],
+      starlight: ['糖分爆发', '每场一次，生命低于 30% 时：回复 {a}% 生命并充满技能条。'], shootingstar: ['糖葫连串', '三次糖葫打击，每次 {a} 倍伤害，无法闪避。'],
+      twinbond: ['双宝同心', '糖分爆发时还获得最大生命 10% 的护盾。'],
+      moonphase: ['月相轮转', '每次行动前轮流获得 {a}% 生命的护盾或 {b} 技能条。'], lunarwaltz: ['月华圆舞', '{a} 倍伤害，无法闪避，回复造成伤害的 30%。'],
+      fullmoon: ['满月', '每第六次行动回复 6% 生命。'],
       basic: ['强力一击', '2 倍伤害，无法闪避。']
     },
     bots: {
@@ -255,7 +271,7 @@
     if (P) P.ROSTER.forEach(function (p) { var z = DATA_ZH.pets[p.id]; if (z) { p.name = z[0]; p.tag = z[1]; } });
     if (B) Object.keys(B.SKILLS).forEach(function (k) {
       var s = B.SKILLS[k];
-      ['passive', 'active'].forEach(function (w) { var z = DATA_ZH.skills[s[w].id]; if (z) { s[w].name = z[0]; s[w].desc = z[1]; } });
+      ['passive', 'active', 'third'].forEach(function (w) { var z = s[w] && DATA_ZH.skills[s[w].id]; if (z) { s[w].name = z[0]; s[w].desc = z[1]; } });
     });
     if (B && B.NO_SKILLS) { var z = DATA_ZH.skills.basic; B.NO_SKILLS.active.name = z[0]; B.NO_SKILLS.active.desc = z[1]; }
     if (L) {

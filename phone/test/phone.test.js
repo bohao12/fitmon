@@ -40,9 +40,10 @@ test('battle: every pet has a passive and an active skill, and skills fire', () 
 test('battle: skill mechanics', () => {
   const st = { sta: 40, pow: 10, spd: 10 };
   const run = (a, b, seed) => Battle.simulate({ pet: a, stats: st }, { pet: b, stats: st }, seed).events;
-  // Moon Hop cannot be dodged; Whisker Blitz is two strikes; Shooting Star is up to three
+  // Rice Ball Rush cannot be dodged; Pearl Pop is four shots; Hawthorn Barrage is up to three
+  // (Loaf's Toasty Wall may block one hit, so only dodges are checked for Tri.)
   assert.ok(run('mochi', 'kuma', 1).filter(e => e.actor === 0 && e.kind === 'skill').every(e => !e.dodged && e.hits.length === 1));
-  assert.ok(run('kumo', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 2));
+  assert.ok(run('kumo', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 4));
   assert.ok(run('luna', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 3));
   // Ember Feint makes the foe lose its next turn
   const ev = run('kitsu', 'kuma', 2);
@@ -60,13 +61,19 @@ test('battle: skill mechanics', () => {
   }
 });
 
-test('battle: rarer pets are stronger at equal stats, but not unbeatable', () => {
-  const st = { stats: { sta: 14, pow: 14, spd: 14 } };
-  const vs = (a, b) => (Battle.winChance({ pet: a, ...st }, { pet: b, ...st }, 400) + 1 - Battle.winChance({ pet: b, ...st }, { pet: a, ...st }, 400, 77)) / 2;
-  const twoVsOne = vs('kitsu', 'mochi'), threeVsTwo = vs('luna', 'kitsu'), threeVsOne = vs('luna', 'mochi');
-  assert.ok(twoVsOne > 0.6 && twoVsOne < 0.92, 'two vs one ' + twoVsOne);
-  assert.ok(threeVsTwo > 0.55 && threeVsTwo < 0.85, 'three vs two ' + threeVsTwo);
-  assert.ok(threeVsOne > threeVsTwo && threeVsOne < 0.97, 'three vs one ' + threeVsOne);
+test('battle: every skill set is about as strong at equal stats; rarity only gives a stat head start', () => {
+  const st = { sta: 30, pow: 30, spd: 30 };
+  const ids = ROSTER.map(p => p.id);
+  for (const a of ids) {
+    let sum = 0;
+    for (const b of ids) if (a !== b) sum += Battle.winChance({ pet: a, stats: st }, { pet: b, stats: st }, 60, 11);
+    const avg = sum / (ids.length - 1);
+    assert.ok(avg > 0.3 && avg < 0.7, a + ' wins ' + avg.toFixed(2) + ' at equal stats');
+  }
+  // Fresh pets: the 3-star's higher starting stats win; a 1-star trained a few points more wins back.
+  const fresh = (id, extra) => { const b = Gacha.baseStats(id); return { sta: b.sta + extra, pow: b.pow + extra, spd: b.spd + extra }; };
+  assert.ok(Battle.winChance({ pet: 'luna', stats: fresh('luna', 4) }, { pet: 'mochi', stats: fresh('mochi', 4) }, 200) > 0.7);
+  assert.ok(Battle.winChance({ pet: 'mochi', stats: fresh('mochi', 14) }, { pet: 'luna', stats: fresh('luna', 4) }, 200) > 0.7);
 });
 
 test('battle: bad stats are cleaned up instead of producing NaN', () => {
