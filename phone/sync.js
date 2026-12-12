@@ -49,9 +49,10 @@
     var check = parts.pop();
     if (checkOf(parts.join('.')) !== check) return { ok: false, reason: 'check' };
     var id = parts[1], at = num36(parts[2]), sec = num36(parts[3]), hr = num36(parts[4]), e1000 = num36(parts[5]);
-    // kind: 0 a workout, 1 a demo, 2 a workout that opened the watch's daily capsule.
-    var demo = parts[6] === '1', capsule = parts[6] === '2', best = parts[7];
-    if (!/^[0-9a-z]{1,24}$/i.test(id) || !/^[012]$/.test(parts[6])) return { ok: false, reason: 'format' };
+    // kind: 0 a workout, 1 a demo, 2 or more a workout that opened the watch's daily capsule, drawn
+    // from capsule pool (kind - 1), so the phone adds the pet that watch showed (gacha.js CAPSULE_POOLS).
+    var kind = /^[0-9]$/.test(parts[6]) ? +parts[6] : -1, demo = kind === 1, capsule = kind >= 2, best = parts[7];
+    if (!/^[0-9a-z]{1,24}$/i.test(id) || kind < 0) return { ok: false, reason: 'format' };
     if (![at, sec, hr, e1000].every(isFinite) || best.length % 2 || best.length > WINDOW_MIN * 2) return { ok: false, reason: 'format' };
     var effort = [];
     for (var i = 0; i < best.length; i += 2) {
@@ -67,7 +68,7 @@
       ok: true,
       workout: {
         id: 'q' + id, at: at, kind: 'Workout', min: Math.round(minutes), sec: sec, hr: hr,
-        energy: demo ? 0 : energy, effortByMin: effort, demo: demo, capsule: capsule
+        energy: demo ? 0 : energy, effortByMin: effort, demo: demo, capsule: capsule, capsulePool: capsule ? kind - 1 : 0
       }
     };
   }

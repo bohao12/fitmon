@@ -40,11 +40,11 @@ test('battle: every pet has a passive and an active skill, and skills fire', () 
 test('battle: skill mechanics', () => {
   const st = { sta: 40, pow: 10, spd: 10 };
   const run = (a, b, seed) => Battle.simulate({ pet: a, stats: st }, { pet: b, stats: st }, seed).events;
-  // Rice Ball Rush cannot be dodged; Pearl Pop is four shots; Hawthorn Barrage is up to three
+  // Rice Ball Rush cannot be dodged; Pearl Pop is four shots; Double Dip is two (Tang, then Pip)
   // (Loaf's Toasty Wall may block one hit, so only dodges are checked for Tri.)
   assert.ok(run('mochi', 'kuma', 1).filter(e => e.actor === 0 && e.kind === 'skill').every(e => !e.dodged && e.hits.length === 1));
   assert.ok(run('kumo', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 4));
-  assert.ok(run('luna', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 3));
+  assert.ok(run('luna', 'kuma', 1).some(e => e.actor === 0 && e.kind === 'skill' && e.hits.length === 2));
   // Ember Feint makes the foe lose its next turn
   const ev = run('kitsu', 'kuma', 2);
   const i = ev.findIndex(e => e.actor === 0 && e.kind === 'skill');
@@ -74,6 +74,44 @@ test('battle: every skill set is about as strong at equal stats; rarity only giv
   const fresh = (id, extra) => { const b = Gacha.baseStats(id); return { sta: b.sta + extra, pow: b.pow + extra, spd: b.spd + extra }; };
   assert.ok(Battle.winChance({ pet: 'luna', stats: fresh('luna', 4) }, { pet: 'mochi', stats: fresh('mochi', 4) }, 200) > 0.7);
   assert.ok(Battle.winChance({ pet: 'mochi', stats: fresh('mochi', 14) }, { pet: 'luna', stats: fresh('luna', 4) }, 200) > 0.7);
+});
+
+test('battle: Auto in the arena, Skip and the win-chance simulation play the same fight', () => {
+  const ids = ROSTER.map(p => p.id);
+  for (let i = 0; i < ids.length; i++) {
+    const me = { pet: ids[i], stats: { sta: 15, pow: 15, spd: 15 } }, bot = { pet: ids[(i + 5) % ids.length], stats: { sta: 15, pow: 15, spd: 15 } };
+    for (const seed of [1, 2, 3]) {
+      const sim = Battle.simulate(me, bot, seed).events;
+      const auto = Battle.createBattle(me, bot, seed, { manual: true }), ev = [];
+      while (!auto.over) ev.push(Battle.step(auto, true));
+      const skip = Battle.runToEnd(Battle.createBattle(me, bot, seed, { manual: true }));
+      const key = list => list.map(e => e.actor + e.kind + e.dmg).join(',');
+      assert.equal(key(ev), key(sim), ids[i] + ' auto vs simulation, seed ' + seed);
+      assert.equal(key(skip), key(sim), ids[i] + ' skip vs simulation, seed ' + seed);
+    }
+  }
+});
+
+test('battle: specialised builds stay in range and rarely time out', () => {
+  const ids = ROSTER.map(p => p.id);
+  for (const st of [{ sta: 40, pow: 5, spd: 8 }, { sta: 5, pow: 30, spd: 8 }, { sta: 8, pow: 5, spd: 30 }]) {
+    let timeouts = 0, fights = 0;
+    for (const a of ids) {
+      let sum = 0;
+      for (const b of ids) {
+        if (a === b) continue;
+        for (let k = 0; k < 6; k++) {
+          const ev = Battle.simulate({ pet: a, stats: st }, { pet: b, stats: st }, 100 + k).events;
+          const last = ev[ev.length - 1]; fights++;
+          if (last.timeout) timeouts++;
+          if (last.winner === 0) sum++;
+        }
+      }
+      const avg = sum / ((ids.length - 1) * 6);
+      assert.ok(avg > 0.15 && avg < 0.85, a + ' wins ' + avg.toFixed(2) + ' with ' + JSON.stringify(st));
+    }
+    assert.ok(timeouts / fights < 0.05, 'timeouts ' + timeouts + '/' + fights + ' with ' + JSON.stringify(st));
+  }
 });
 
 test('battle: bad stats are cleaned up instead of producing NaN', () => {
@@ -668,6 +706,18 @@ test('watch capsule: the phone adds exactly the pet the watch showed, once a day
   const old = Object.assign({}, dec.workout, { id: 'qcapw3', at: Date.now() - 5 * 864e5 });
   assert.equal(Game.addWorkout(S, old, Date.now()).bonus.capsuleMissed, 'late');
   assert.deepEqual(Game.sanitize(JSON.parse(JSON.stringify(S))).bonus.caps, S.bonus.caps);
+});
+
+test('capsule pools: the QR kind says which pet list the watch drew from', () => {
+  const Sync = require('../sync.js');
+  // Unknown (newer) pools fall back to the newest list this phone knows.
+  assert.deepEqual(Gacha.capsulePet('x1', 99), Gacha.capsulePet('x1', Gacha.CAPSULE_POOL));
+  const body = ['PP1', 'oldw1', (Date.now() - 3600e3).toString(36), (900).toString(36), (130).toString(36), (20000).toString(36), '2', 'BkBkBkBkBkBkBkBkBkBk'].join('.');
+  const dec = Sync.decode(body + '.' + Sync.checkOf(body));
+  assert.ok(dec.ok && dec.workout.capsule && dec.workout.capsulePool === 1);
+  const S = Game.newSave();
+  const r = Game.addWorkout(S, dec.workout, Date.now());
+  assert.equal(r.bonus.capsule.id, Gacha.capsulePet('oldw1', 1).id);
 });
 
 test('area levels: stations -> region (N/S/E/W/Central) -> country', () => {

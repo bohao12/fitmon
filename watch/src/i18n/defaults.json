@@ -1,10 +1,10 @@
 {
   "pet": {"name": "Tri"},
   "home": {"toSend": "energy to send", "start": "Start", "full": "Watch nearly full: send workouts", "toSendN": "· {n} waiting"},
-  "workout": {"finding": "Finding heart rate...", "noHr": "No heart rate: tap heart to retry", "finish": "Finish", "again": "Tap again", "demo": "DEMO ", "demoAsk": "Tap again: demo, no energy"},
+  "workout": {"finding": "Finding heart rate...", "noHr": "No heart rate: tap the heart", "finish": "Finish", "again": "Tap again", "demo": "DEMO ", "demoAsk": "Tap again for demo (no energy)"},
   "zone": {"z0": "Resting", "z1": "Warm-up", "z2": "Zone 2", "z3": "Zone 3", "z4": "Zone 4", "z5": "Zone 5"},
-  "summary": {"title": "Great job!", "done": "Done", "avg": "avg", "notSaved": "Could not save this workout", "demo": "Demo workout: no energy kept", "waiting": "energy waiting for your phone", "send": "To phone", "retry": "Save again", "bonus": "Counts for bonuses!", "short": "Bonuses need 10 min in a heart-rate zone", "capsule": "Daily capsule! Tap it"},
+  "summary": {"title": "Great job!", "done": "Done", "avg": "avg", "notSaved": "Could not save this workout", "demo": "Demo workout: no energy kept", "waiting": "energy to send", "send": "To phone", "retry": "Save again", "bonus": "Counts for bonuses!", "short": "Bonus needs 10 min + 10 effort", "capsule": "Daily capsule! Tap it"},
   "sync": {"hint": "Scan with FitMon on your phone", "sent": "Scanned", "empty": "Nothing to send", "demo": "Demo: no energy", "next": "Next", "again": "Sent before", "failed": "Could not save. Tap again.", "old": "This watch can't show QR codes. Update the watch system.", "back": "Back", "left": "{n} to send"},
-  "capsule": {"title": "Daily capsule!", "tap": "Tap to open", "got": "You got {name}!", "keep": "Scan to your phone to keep it"},
+  "capsule": {"title": "Daily capsule!", "tap": "Tap to open", "got": "You got {name}!", "keep": "Scan with FitMon to keep it"},
   "pets": {"mochi": "Tri", "kumo": "Boba", "kuma": "Loaf", "kitsu": "Snap", "pistachio": "Frost", "luna": "Tang & Pip", "bao": "Bao", "kueh": "Kueh", "yolk": "Sunny", "taro": "Taro", "ebi": "Ebi", "duri": "Duri", "kopi": "Kopi", "yue": "Yue"}
 }

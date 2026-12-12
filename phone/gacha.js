@@ -123,7 +123,11 @@
   // Keep in step with watch/src/common/rules.js (the watch shows the same pet the phone adds).
   var CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3],
     ['bao', 1], ['kueh', 1], ['yolk', 2], ['taro', 2], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]];
-  function capsulePet(id) {
+  // Every capsule list a watch has used, by number (the watch's QR says which). Never change an old one.
+  // Pool 1 = the 14 pets (watch 0.1.7 onwards; older watches also sent kind 2 and get this list).
+  var CAPSULE_POOLS = { 1: CAPSULE_PETS };
+  var CAPSULE_POOL = 1;
+  function capsulePet(id, poolNo) {
     var h = 0x811c9dc5, s = 'capsule:' + String(id || ''), i;
     for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
     function next() { // mulberry32
@@ -133,14 +137,16 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
     var r = next(), rarity = r < 0.05 ? 3 : r < 0.30 ? 2 : 1;
-    var pool = CAPSULE_PETS.filter(function (p) { return p[1] === rarity; });
+    // A newer watch's pool this phone doesn't know yet: use the newest it knows.
+    var list = CAPSULE_POOLS[poolNo] || CAPSULE_POOLS[CAPSULE_POOL];
+    var pool = list.filter(function (p) { return p[1] === rarity; });
     var pet = pool[Math.min(pool.length - 1, Math.floor(next() * pool.length))];
     return { id: pet[0], rarity: rarity };
   }
 
   var api = {
     COST: COST, RATES: RATES, PITY: PITY, MAX_RANK: MAX_RANK, DUP_SHARDS: DUP_SHARDS, MAXED_SHARDS: MAXED_SHARDS,
-    SHOP_PRICE: SHOP_PRICE, BASE: BASE, CAPSULE_PETS: CAPSULE_PETS,
+    SHOP_PRICE: SHOP_PRICE, BASE: BASE, CAPSULE_PETS: CAPSULE_PETS, CAPSULE_POOLS: CAPSULE_POOLS, CAPSULE_POOL: CAPSULE_POOL,
     baseStats: baseStats, summon: summon, shopBuy: shopBuy, odds: odds, grant: grant, capsulePet: capsulePet
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

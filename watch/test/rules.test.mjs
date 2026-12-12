@@ -238,7 +238,7 @@ test('daily capsule: the first bonus workout of the day carries it, and the QR s
   assert.equal(st.workouts[2].capsule, undefined)
   st = R.addWorkout(st, w('a4', at + 86400e3, 900, 3))     // tomorrow: a new capsule
   assert.equal(st.workouts[3].capsule, true)
-  assert.equal(R.encodeWorkout(st.workouts[1]).split('.')[6], '2')
+  assert.equal(R.encodeWorkout(st.workouts[1]).split('.')[6], String(R.CAPSULE_POOL + 1))
   assert.equal(R.encodeWorkout(st.workouts[2]).split('.')[6], '0')
   const demo = R.addWorkout({}, Object.assign(w('d1', at, 900, 3), { demo: true }))
   assert.equal(demo.workouts[0].capsule, undefined)

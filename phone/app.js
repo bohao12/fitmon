@@ -169,8 +169,8 @@
     const n = G.WEEK_GOAL_DAYS, days = Math.min(n, G.weekDays(S)), done = S.bonus.weeks.indexOf(G.weekKey(S, Date.now())) >= 0;
     const today = G.rewardToday(S), dailyDone = S.bonus.days.indexOf(today) >= 0;
     let next;
-    if (!S.bonus.first) next = t('Your first workout of {m}+ minutes earns a free summon!', { m: G.BONUS_MIN });
-    else if (!dailyDone) next = t('Today\'s first workout of {m}+ minutes: +{n} bonus energy.', { m: G.BONUS_MIN, n: G.DAILY_WORKOUT_BONUS });
+    if (!S.bonus.first) next = t('Your first workout of {m}+ minutes with {e}+ effort earns a free summon!', { m: G.BONUS_MIN, e: G.BONUS_EFFORT });
+    else if (!dailyDone) next = t('Today\'s first workout of {m}+ minutes with {e}+ effort: +{n} bonus energy.', { m: G.BONUS_MIN, e: G.BONUS_EFFORT, n: G.DAILY_WORKOUT_BONUS });
     else next = t('Today\'s bonus collected. Beat your best 10 minutes ({s}) for +{n} more.', { s: S.best.score, n: G.PB_BONUS });
     $('goals').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < days || done ? 'on' : ''}"></i>`).join('')}</span>` +
       `<span><b>${done ? t('Weekly goal done: free summon earned!') : t('This week: {d}/{n} workout days → free summon', { d: days, n })}</b><small>${next}</small></span>`;
@@ -225,7 +225,7 @@
       let right;
       if (!open) right = `<small>${t('Locked')}</small>`;
       else right = `<button class="btn small" data-fight="${i}">${beaten ? t('Fight') : t('Battle!')}</button>`;
-      let sub = t('{title} · power {p}', { title: tr.title, p: B.power(b.stats) });
+      let sub = t('{title} · total stats {p}', { title: tr.title, p: B.power(b.stats) });
       if (open) {
         const c = G.winChance(S, i, 150);
         sub += ` · <span class="chance ${c >= 0.6 ? 'good' : c >= 0.3 ? 'mid' : 'bad'}">${t('win ~{p} on Auto', { p: pct(c) })}</span>`;
@@ -242,7 +242,7 @@
     return `<div class="skill"><span class="tag act">${t('Active')}</span><b>${sk.active.name}</b><small>${sk.active.desc}</small></div>` +
       `<div class="skill"><span class="tag pas">${t('Passive')}</span><b>${sk.passive.name}</b><small>${sk.passive.desc}</small></div>` +
       (sk.third ? `<div class="skill"><span class="tag sig">${t('Signature')}</span><b>${sk.third.name}</b><small>${sk.third.desc}</small></div>` : '') +
-      `<p class="note">${t('{pet} is {stars}. Rarer pets start with higher stats; skills are equally strong, so training decides who wins.', { pet: p.name, stars: '★'.repeat(p.rarity) })}</p>`;
+      `<p class="note">${t('{pet} {stars} · All three skills work from the start. Rarity only raises starting stats, so training and matchups decide who wins.', { pet: p.name, stars: '★'.repeat(p.rarity) })}</p>`;
   }
   function renderTeam() {
     $('team').innerHTML = R.map(g => {
@@ -399,7 +399,7 @@
       };
     } else {
       const st = commit(S => G.startBotFight(S, what.bot, Date.now() & 0x7fffffff));
-      if (!st.ok) { if (!st.failed) toast(t('Beat the bot before this one first')); return; }
+      if (!st.ok) { if (!st.failed) toast(t('Beat the previous bot first.')); return; }
       const bt = L.bots[B.BOTS[what.bot].id];
       f = {
         key: 'bot:' + what.bot, live: true, battle: st.battle, bot: what.bot, fid: st.id, pets: [st.me.pet, st.bot.pet],
@@ -460,7 +460,7 @@
     const ready = B.skillReady(b), queued = b.fire;
     const btn = $('a-skill');
     $('a-skn').textContent = sk.name;
-    $('a-skh').textContent = f.done ? '' : queued ? t('Next turn!') : ready ? (auto ? t('Auto') : t('Tap!')) : t('charging {p}%', { p: Math.round(m / B.METER_MAX * 100) });
+    $('a-skh').textContent = f.done ? '' : queued ? t('Queued!') : ready ? (auto ? t('Auto') : t('Tap!')) : t('charging {p}%', { p: Math.round(m / B.METER_MAX * 100) });
     $('a-skm').style.width = Math.min(100, m / B.METER_MAX * 100) + '%';
     btn.disabled = f.done || !ready || queued;
     btn.classList.toggle('ready', ready && !queued && !f.done);
@@ -572,8 +572,7 @@
     let e;
     if (f.live) {
       if (f.battle.over) return;
-      if (auto) B.fireSkill(f.battle);
-      e = B.step(f.battle);
+      e = B.step(f.battle, auto); // Auto fires the skill the moment it is ready, like the win-chance estimate
     } else e = f.events[f.i++];
     if (!e) return;
     f.last = e;
@@ -605,22 +604,31 @@
       if (f !== fight || f.done) return;
       e.hits.forEach((h, k) => {
         later(f, k * gap, () => {
-          if (look.fall) fx(look.fall, e.target, { dx: (k - 1) * 26, dy: -40, ms: 420 });
+          if (look.fall) fx(look.fall, e.target, { dx: (k - (e.hits.length - 1) / 2) * 26, dy: -40, ms: 420 });
           if (h.dodged) { pop(e.target, t('Miss!'), 'miss'); move(e.target, 'recoil', 320); return; }
           fx(look.hit, e.target, { big: look.big || h.crit, dx: (k - (e.hits.length - 1) / 2) * 18 });
-          pop(e.target, (h.crit ? t('Crit!') + ' ' : '') + h.dmg, h.crit || e.kind === 'skill' ? 'crit' : '');
+          // A hit fully soaked by a shield (or Toasty Wall) says so instead of "0".
+          if (!h.dmg && h.blocked) pop(e.target, t('Blocked!'), 'miss');
+          else pop(e.target, (h.crit ? t('Crit!') + ' ' : '') + h.dmg, h.crit || e.kind === 'skill' ? 'crit' : '');
           if (h.crit || look.big || e.kind === 'skill') shake(look.big || (h.crit && e.kind === 'skill'));
         });
       });
       if (!e.dodged && !e.over) play(tKey, 'hit', 14 * sp, { who: targetPet, onEnd: () => idle(tKey, targetPet) });
       [0, 1].forEach(s => { if (e.heal[s] > 0) later(f, 220 / sp, () => { fx('sparkle', s, { dy: -20, ms: 800 }); pop(s, '+' + e.heal[s], 'heal'); }); });
+      // Damage sent back (Spiky Guard, Tail Counter, Steam Vent) lands on the attacker after the hits.
+      (e.effects || []).filter(x => x.type === 'counter' && x.amount > 0).forEach((x, k) => later(f, (e.hits.length * 170 + 120 + k * 160) / sp, () => { pop(x.side, '-' + x.amount, ''); move(x.side, 'recoil', 260); }));
       if (e.passive) later(f, 350 / sp, () => banner(e.passive.name + '!', 'passive'));
       showHp();
-      if (e.over) f.timer = setTimeout(() => endFight(e), (e.hits.length - 1) * gap + 150);
+      const extra = (e.effects || []).length ? 450 / sp : 0;
+      if (e.over) f.timer = setTimeout(() => endFight(e), (e.hits.length - 1) * gap + 150 + extra);
       else f.timer = setTimeout(() => nextEvent(f), (700 + (e.hits.length - 1) * 170 + (e.passive ? 500 : 0)) / speed);
     }, IMPACT / sp);
   }
 
+  function duelNote(d) {
+    if (d.practice) return d.leader && d.leader.practice ? t('Practice duel: you weren’t at the leader, so there is no reward.') : t('Practice duel with a test workout: no reward, and your challenge stays open.');
+    return d.won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: d.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.');
+  }
   function endFight(e) {
     if (!fight || fight.done) return;
     const f = fight;
@@ -631,13 +639,13 @@
     if (f.live) {
       won = f.battle.winner === 0;
       const r = commit(S => G.finishBotFight(S, f.bot, won, f.fid));
-      if (r.reason === 'settled' || r.away) note = t('This fight was already counted as left (FitMon was opened in another tab).');
+      if (r.reason === 'settled' || r.away) note = t('This fight ended when FitMon was opened in another tab.');
       else if (!r.ok) { note = t('This result couldn\'t be saved on this phone. Free up space, then tap Save result.'); f.unsaved = true; }
       else if (!won) note = t('Train every day (or bring a pet whose skills suit this fight) and come back.');
       else note = r.firstWin ? t('First win! +{n} energy.', { n: r.reward }) + (f.bot + 1 < B.BOTS.length ? t(' Next bot unlocked.') : t(' Ladder cleared!')) : t('You won.');
     } else {
       won = f.duel.won;
-      note = f.duel.practice ? t('Practice duel with a test workout: no reward, and your challenge stays open.') : won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: f.duel.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.');
+      note = duelNote(f.duel);
     }
     if (e) { setHp(0, e.hp[0], f.max[0], e.meter[0]); setHp(1, e.hp[1], f.max[1], e.meter[1]); }
     const w = won ? 0 : 1, l = 1 - w;
@@ -645,7 +653,7 @@
     later(f, 400, () => cheerThenIdle('f' + w, f.pets[w]));
     later(f, 300, () => fx('sparkle', w, { dy: -40, ms: 900 }));
     $('a-round').textContent = won ? t('Victory!') : t('Defeat');
-    $('say').innerHTML = `<b>${won ? t('You win!') : t('You lost.')}</b> ${opp.name}: “${won ? opp.lose : opp.win}”<small>${note}${e && e.timeout ? t(' (Decided on HP left.)') : ''}</small>`;
+    $('say').innerHTML = `<b>${won ? t('You win!') : t('You lost.')}</b> ${opp.name}: “${won ? opp.lose : opp.win}”<small>${note}${e && e.timeout ? t(' (Time ran out: the higher HP share wins, and you win ties.)') : ''}</small>`;
     $('a-run').hidden = true; $('a-end').hidden = false;
     $('a-again').hidden = !f.live;
     $('a-again').textContent = f.unsaved ? t('Save result') : t('Rematch');
@@ -685,13 +693,16 @@
   }
   $('a-quit').addEventListener('click', () => {
     // Once the battle is decided (final move still animating), leaving keeps the real result.
-    if (fight && fight.live && !fight.done && fight.battle.over) endFight(fight.last);
+    if (fight && fight.live && !fight.done && fight.battle.over) {
+      endFight(fight.last);
+      if (fight.unsaved) return; // the result screen offers "Save result"; Back leaves
+    }
     const forfeit = fight && fight.live && !fight.done;
     const duel = fight && !fight.live ? fight.duel : null;
     if (forfeit) commit(S => G.finishBotFight(S, fight.bot, false, fight.fid));
     closeArena();
     if (forfeit) toast(t('You left the fight: it counts as a loss'));
-    else if (duel) toast(duel.practice ? t('Practice duel with a test workout: no reward, and your challenge stays open.') : duel.won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: duel.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.'));
+    else if (duel) toast(duelNote(duel));
   });
   // A finished fight whose result couldn't be saved is still marked as running, so it would count as a
   // loss next time. Saving again keeps the real result; leaving tries once more without asking.
@@ -765,7 +776,7 @@
     const b = res.bonus || {}, e = res.entry.e, rows = [];
     $('g-head').textContent = res.demo ? t('Demo workout added') : t('Workout saved');
     rows.push(res.demo ? t('Fake heart rate: no energy') : `${t('Workout, {min} min', { min: res.entry.min })}<b>+${e} ${bolt16}</b>`);
-    if (b.daily) rows.push(`${t('First workout today')}<b>+${b.daily} ${bolt16}</b>`);
+    if (b.daily) rows.push(`${t('Daily workout bonus')}<b>+${b.daily} ${bolt16}</b>`);
     if (b.pb) rows.push(b.pb.bonus ? `${t('New best 10 minutes: {s} (was {o})', { s: b.pb.score, o: b.pb.old })}<b>+${b.pb.bonus} ${bolt16}</b>` : `${t('Your best 10 minutes: {s}', { s: b.pb.score })}<b>${t('set')}</b>`);
     if (b.capsule) {
       const c = b.capsule, nm = G.look(c.id).name;
@@ -780,14 +791,14 @@
       if (b.sec < G.BONUS_MIN * 60) miss.push(t('{a} of {b}:00 long', { a: clock(b.sec), b: G.BONUS_MIN }));
       if (b.effort < G.BONUS_EFFORT) miss.push(t('effort {a} of {b}', { a: b.effort, b: G.BONUS_EFFORT }));
       rows.push(`${t('No bonus this time')}<b>${miss.join(' · ')}</b>`);
-      rows.push(`<small>${t('Workouts of {m}+ minutes with a heart rate also earn the daily bonus, count for the weekly goal and can set a record.', { m: G.BONUS_MIN })}</small>`);
+      rows.push(`<small>${t('Work out for at least {m} minutes with {e}+ effort in your best 10 minutes to earn bonuses, count for the weekly goal and set records.', { m: G.BONUS_MIN, e: G.BONUS_EFFORT })}</small>`);
     }
     if (res.challengeWaits) rows.push(`<small>${res.challengeWaits === 'rest' ? t('No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.') : t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })}</small>`);
     $('g-total').textContent = '+' + (e + (b.energy || 0));
     $('g-list').innerHTML = rows.map(r => `<li>${r}</li>`).join('');
     // What it buys: drills now affordable and progress to the next summon.
     const drills = drillsAffordable(), cost = GA.COST[1], dn = drills >= 20 ? '20+' : drills;
-    const toPull = S.tickets > 0 ? t('{n} free summon ready!', { n: S.tickets }) : S.energy >= cost ? t('Enough for a summon!') : t('Next summon: {e}/{c}', { e: S.energy, c: cost });
+    const toPull = S.tickets > 0 ? t('Free summons ready: {n}', { n: S.tickets }) : S.energy >= cost ? t('Enough for a summon!') : t('Next summon: {e}/{c}', { e: S.energy, c: cost });
     $('g-next').innerHTML = `<div class="gp"><i style="width:${S.tickets > 0 ? 100 : Math.min(100, S.energy / cost * 100)}%"></i></div><small>${toPull} · ${t(drills === 1 ? '{n} drill affordable' : '{n} drills affordable', { n: dn })}</small>`;
     const week = Math.min(G.WEEK_GOAL_DAYS, b.weekDays || 0);
     $('g-week').textContent = b.week ? '' : t('This week: {d}/{n} workout days', { d: week, n: G.WEEK_GOAL_DAYS });
@@ -845,7 +856,7 @@
     loadJsQR().then(() => {
       if (!live(id) || scan.stream) return;
       if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        scanMsg(t('The live camera needs an https page. Tap “Use a photo” and take a picture of the watch.'));
+        scanMsg(t('Live scanning needs an HTTPS page. Tap “Use a photo” instead.'));
         return;
       }
       return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }).then(stream => {
@@ -976,7 +987,7 @@
     el.innerHTML = `<h2>${t('Challenge: {name}', { name: c.name })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
       (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
         ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })}` +
-        (S.best.score ? ' ' + (S.best.score > best.score ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
+        (S.best.score ? ' ' + (LD.beatsRecord(S.best.score, best.score) ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : best.score >= LD.PERFECT ? t('Your best so far is {p}. Match {s} to win.', { p: S.best.score, s: best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
         : `<p class="note" style="margin-top:0">${t('No new workouts count now. A workout you started in time still counts when it syncs (within a day).')}</p>`) +
       `<div class="rec"><span>${t('Their best 10 min')}</span>${bars(best.mins)}<b>${best.score}</b></div>` +
       `<p class="note">${t('Effort per minute: zone 1 = 1 … zone 5 = 5, so 10 minutes in zone 3 scores 30.')}</p>` +
@@ -1032,7 +1043,7 @@
     const reg = area && area.region ? (ZH ? area.region.zh : area.region.name) : '';
     const where = area ? (area.codes.length ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) : t('You are in the {name} area.', { name: area.name })) + (reg ? ' ' + t('Region: {r}.', { r: reg }) : '') + ' ' : '';
     $('loc-note').textContent = where + (map.sample
-      ? t('Sample area: you can challenge these leaders to try it out. Tap “Use my location” to see the real leaders around you.')
+      ? t('Sample area: challenges here are practice only. Tap “Use my location” to see the real leaders near you.')
       : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M }));
     $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') + (map.big.length ? t('Lead 3 stations in a region to challenge its leader, and 2 regions to challenge the country leader. ') : '') +
       t('★ = the leader\'s tier (1 to 5): more stars, a harder record and more energy. Beat their best 10 minutes and you become the leader.');
@@ -1079,7 +1090,7 @@
       return;
     }
     confirmLeader = { id: '', at: 0 };
-    const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample }));
+    const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample, practice: !LD.canChallenge(ld) }));
     if (!r.ok) {
       if (r.failed) return;
       if (r.reason === 'locked') toast(t('Not yet: lead {need} areas below it first ({have}/{need}).', { need: r.need, have: r.have }));
@@ -1107,9 +1118,16 @@
   // no network): the 1 km grid areas are used. Only the tile's centre is sent, never your exact spot.
   const ST_KEY = 'pulsepal-stations-', ST_DAYS = 30, stLoading = {};
   function stationTile(lat, lng) { return (Math.round(lat * 10) / 10).toFixed(1) + '_' + (Math.round(lng * 10) / 10).toFixed(1); }
+  // OpenStreetMap names are shown inside HTML, so only plain text gets through (cached rows too).
+  const cleanName = v => typeof v === 'string' ? v.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  function cleanStationRow(r) {
+    if (!Array.isArray(r) || !/^[nwr]\d{1,12}$/.test(r[0]) || !isFinite(r[3]) || !isFinite(r[4])) return null;
+    const en = cleanName(r[1]);
+    return en ? [r[0], en, cleanName(r[2]), +r[3], +r[4]] : null;
+  }
   function useStations(rows) {
     // In Chinese, show the Chinese station name when OpenStreetMap has one.
-    const n = LD.addStations(rows.map(r => ZH && r[2] ? [r[0], r[2], r[2], r[3], r[4]] : r));
+    const n = LD.addStations(rows.map(cleanStationRow).filter(Boolean).map(r => ZH && r[2] ? [r[0], r[2], r[2], r[3], r[4]] : r));
     if (n) leaderRows();
   }
   function osmRows(data) {

@@ -69,8 +69,8 @@ export default {
     if (!ok) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
     else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
     else if (Number(this.capsule) === 1) this.note = tr(this, 'summary.capsule', 'Daily capsule! Tap it')
-    else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonuses need 10 min in a heart-rate zone')
-    else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy waiting for your phone')}`
+    else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonus needs 10 min + 10 effort')
+    else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy to send')}`
   },
   onShow() {
     // Cheer, pause a moment, cheer again.
@@ -102,7 +102,13 @@ export default {
     this.retrying = true
     saveWorkout(w).then(res => {
       this.retrying = false
-      if (res.ok) { this.saved = 1; this.unsynced = whole(res.state.unsynced) }
+      if (res.ok) {
+        this.saved = 1
+        this.unsynced = whole(res.state.unsynced)
+        // The saved copy decides the capsule (another workout may have taken today's while this one waited).
+        const kept = res.state.workouts.filter(x => x.id === this.id)[0]
+        if (kept) { this.capsule = kept.capsule ? 1 : 0; this.capsuleOn = !!kept.capsule }
+      }
       this.showNote()
     })
   },

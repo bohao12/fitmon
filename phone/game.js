@@ -122,6 +122,7 @@
         reward: int(c.reward, 0, 1000, 0), since: since, record: cleanRecord(c.record && typeof c.record === 'object' ? c.record : {})
       };
       placeOf(c, s.challenge);
+      if (c.practice === true) s.challenge.practice = true;
     }
     // Older saves kept plain id strings with no start time: those move to seenOld and stay for good.
     if (Array.isArray(raw.seenOld)) s.seenOld = raw.seenOld.filter(function (x) { return typeof x === 'string'; }).slice(0, SEEN_MAX);
@@ -274,7 +275,8 @@
     // A watch workout that opened the daily capsule: the pet inside comes from the watch's own id
     // (the phone's id is 'q' + the watch's id).
     var capsule = w.capsule === true && typeof w.id === 'string' ? w.id.replace(/^q/, '') : null;
-    var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now, capsule) };
+    var pool = typeof w.capsulePool === 'number' ? w.capsulePool : 1; // older QR shapes only had pool 1
+    var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now, capsule, pool) };
     // It settles the challenge only if it's real, started after Challenge was tapped, before the window
     // closed, not in the future, and carries minute-by-minute effort (older workouts without it don't count).
     // A workout with no effort at all (resting heart rate) doesn't use up the challenge either.
@@ -288,7 +290,7 @@
     var fits = c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS;
     if (fits && sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = 'short';
     else if (fits && effort <= 0) out.challengeWaits = 'rest';
-    else if (fits) out.duel = settleChallenge(S, mins, at, !!w.sample);
+    else if (fits) out.duel = settleChallenge(S, mins, at, !!w.sample || !!c.practice);
     return out;
   }
 
@@ -312,7 +314,7 @@
   // first workout of each day, the weekly goal, and beating your own best 10 minutes.
   // Days and weeks follow when the workout was done, so a late sync still counts for its own day.
   // Test-tool sample workouts pay their energy but no rewards, so they can't farm tickets or set records.
-  function workoutBonus(S, entry, mins, sec, now, capsule) {
+  function workoutBonus(S, entry, mins, sec, now, capsule, pool) {
     var b = { energy: 0, tickets: 0, first: false, daily: 0, week: false, weekDays: 0, pb: null };
     var effort = Leaders.bestWindow(mins).score;
     b.short = !entry.demo && !entry.sample && (sec < BONUS_MIN * 60 || effort < BONUS_EFFORT);
@@ -331,7 +333,7 @@
       else {
         S.bonus.caps.unshift(day);
         if (S.bonus.caps.length > 21) S.bonus.caps.length = 21;
-        var cp = Gacha.capsulePet(capsule), pet = look(cp.id), got = Gacha.grant(S, pet);
+        var cp = Gacha.capsulePet(capsule, pool), pet = look(cp.id), got = Gacha.grant(S, pet);
         S.gacha.history.unshift({ id: cp.id, rarity: cp.rarity, isNew: got.isNew });
         if (S.gacha.history.length > 50) S.gacha.history.length = 50;
         capStats(S);
@@ -410,6 +412,8 @@
       id: L.id, name: L.name, pet: L.pet, tier: L.tier, reward: L.reward,
       since: opts.now || Date.now(), record: cleanRecord(L.record || {})
     });
+    // Started from the sample area or "pretend I'm there": the duel is practice (no reward, no area).
+    if (opts.practice) S.challenge.practice = true;
     return { ok: true, challenge: S.challenge };
   }
   // Open = you can still start the workout. After that the challenge waits LATE_SYNC_MS for a late sync.
@@ -426,7 +430,11 @@
   function settleChallenge(S, myEffort, at, practice) {
     var c = S.challenge;
     var d = Leaders.duel(myEffort, c.record.effortByMin);
-    if (practice) return { won: d.won, mine: d.mine, theirs: d.theirs, events: d.events, reward: 0, leader: c, practice: true };
+    if (practice) {
+      // A practice challenge (not at the leader) is used up like a real one; a test workout leaves it open.
+      if (c.practice) S.challenge = null;
+      return { won: d.won, mine: d.mine, theirs: d.theirs, events: d.events, reward: 0, leader: c, practice: true };
+    }
     var reward = 0;
     if (d.won) {
       S.leaders.wins++;

@@ -56,7 +56,7 @@ export default {
     this.L = {
       zones: z, finding: tr(this, 'workout.finding', 'Finding heart rate...'), noHr: tr(this, 'workout.noHr', 'No heart rate: tap the heart'),
       finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'), demo: tr(this, 'workout.demo', 'DEMO '),
-      demoAsk: tr(this, 'workout.demoAsk', 'Tap again: demo, no energy')
+      demoAsk: tr(this, 'workout.demoAsk', 'Tap again for demo (no energy)')
     }
     this.askDemo = 0 // time of the first heart tap; a second tap soon after switches to demo
     this.zoneName = this.L.finding

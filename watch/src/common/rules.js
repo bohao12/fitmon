@@ -160,6 +160,11 @@ export function normalizeState(raw) {
 // for the phone's pity. Keep CAPSULE_PETS and capsulePet in step with phone/gacha.js.
 export const CAPSULE_PETS = [['mochi', 1], ['kumo', 1], ['kuma', 1], ['kitsu', 2], ['pistachio', 2], ['luna', 3],
   ['bao', 1], ['kueh', 1], ['yolk', 2], ['taro', 2], ['ebi', 2], ['duri', 2], ['kopi', 2], ['yue', 3]]
+// Which pet list the capsule was drawn from. The QR says it (kind = CAPSULE_POOL + 1), so a phone
+// always adds the pet this watch showed, even after more pets are added. Pool 1 is this 14-pet list
+// (watch 0.1.7 onwards). When CAPSULE_PETS changes, raise this and add the new list to phone/gacha.js
+// CAPSULE_POOLS; never change an old pool.
+export const CAPSULE_POOL = 1
 export function capsulePet(id) {
   let h = 0x811c9dc5
   const s = 'capsule:' + String(id || '')
@@ -208,8 +213,9 @@ export function pendingRoom(raw) { return Math.max(0, MAX_PENDING - pendingWorko
 // ---- sending workouts to the phone by QR code -------------------------------------------------
 // The watch can't reach the phone directly yet, so a finished workout is shown as a QR code and the
 // phone app scans it. Format (keep in step with phone/sync.js):
-//   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<kind 0|1|2>.<best>.<check>
-// kind: 0 a workout, 1 a demo (no energy), 2 a workout that opened the daily capsule.
+//   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<kind 0-9>.<best>.<check>
+// kind: 0 a workout, 1 a demo (no energy), 2 or more a workout that opened the daily capsule, drawn
+// from capsule pool (kind - 1): kind 2 = pool 1, the 14 pets.
 // best: the best 10 minutes of effort (all a leader challenge uses), 2 characters a minute,
 // effort x100 (0..500) written as two B64 digits. Short and exact however long the workout was.
 // check: catches misreads and casual edits only; anyone can read this code. Real anti-cheat needs a server.
@@ -251,7 +257,7 @@ export function encodeWorkout(w) {
     return B64[v >> 6] + B64[v & 63]
   }).join('')
   const id = String(w.id || '').replace(/[^0-9a-z]/gi, '').slice(0, 24)
-  const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : w.capsule ? 2 : 0, best].join('.')
+  const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : w.capsule ? CAPSULE_POOL + 1 : 0, best].join('.')
   const code = body + '.' + checkOf(body)
   return SYNC_URL ? SYNC_URL + '#w=' + code : code
 }

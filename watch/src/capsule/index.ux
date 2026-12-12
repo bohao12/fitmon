@@ -70,7 +70,7 @@ export default {
     this.img = `/common/pets/${pet.id}.png`
     this.title = tr(this, 'capsule.got', 'You got {name}!').replace('{name}', name)
     this.starText = '★★★'.slice(0, pet.rarity)
-    this.note = tr(this, 'capsule.keep', 'Scan to your phone to keep it')
+    this.note = tr(this, 'capsule.keep', 'Scan with FitMon to keep it')
     this.phase = 'shown'
     try { vibrator.vibrate({ mode: 'long' }) } catch (e) { /* no buzz */ }
   },

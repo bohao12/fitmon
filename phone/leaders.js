@@ -96,10 +96,10 @@
     { pet: 'kopi', w: 2, shape: [1.3, 0.9, 0.8], minTier: 2 }, { pet: 'yue', w: 1, shape: [1.1, 1, 1], minTier: 4 }
   ];
   var FIRST = ['Aki', 'Bea', 'Cai', 'Dev', 'Elo', 'Fen', 'Gia', 'Hal', 'Ivo', 'Jin', 'Kai', 'Lux', 'Mei', 'Nao', 'Oto', 'Pia', 'Quin', 'Rio', 'Suri', 'Tae', 'Uma', 'Vik', 'Wren', 'Yuki', 'Zed'];
-  var TITLES = ['Park Ruler', 'Street Sprinter', 'Block Captain', 'Trail Boss', 'Corner Champ', 'Plaza Keeper', 'Riverside Ace', 'Hill Master'];
+  var TITLES = ['Park Champ', 'Street Sprinter', 'Block Captain', 'Trail Boss', 'Corner Champ', 'Plaza Keeper', 'Riverside Ace', 'Hill Master'];
   var LINES = [
     { intro: 'This is my turf. Show me your training!', win: 'Come back stronger. I’ll be right here.', lose: 'You earned this spot today. Well run!' },
-    { intro: 'You actually came all the way here? Respect.', win: 'Good legs, but not enough. Train and return!', lose: 'Wow. The area cheers for you today!' },
+    { intro: 'You actually came all the way here? Respect.', win: 'Good effort! Come back for a rematch.', lose: 'Wow. The area cheers for you today!' },
     { intro: 'Every runner around here knows my name.', win: 'Not today. Keep moving and come again.', lose: 'Okay, okay. You are the real deal.' },
     { intro: 'I ran here at sunrise. Did you?', win: 'Early laps win races. Set an alarm!', lose: 'Fine, the morning is yours too now.' },
     { intro: 'Coach mode on. Show me your best ten!', win: 'Good form. Now add two hard minutes.', lose: 'That is how you pace it. Proud of you!' },
@@ -310,11 +310,12 @@
    * Events use the same shape as battle.js events, plus `minute`.
    */
   var PERFECT = WINDOW_MIN * 5;
+  // Nobody can score above a perfect record (every minute at effort 5), so matching one takes it:
+  // otherwise a perfect record could never be beaten. The duel and the challenge card share this.
+  function beatsRecord(score, record) { return score > record || (score >= PERFECT && record >= PERFECT); }
   function duel(myEffort, theirEffort) {
     var a = bestWindow(myEffort), b = bestWindow(theirEffort);
-    // Nobody can score above a perfect record (every minute at effort 5), so matching one takes it:
-    // otherwise a perfect record could never be beaten.
-    var won = a.score > b.score || (a.score >= PERFECT && b.score >= PERFECT);
+    var won = beatsRecord(a.score, b.score);
     var top = Math.max(a.score, b.score, 0.1);
     // In a tie the challenger's damage is scaled down a little so the leader wins the last exchange.
     var scale = [100 / (won || a.score < b.score ? top : top * 1.02), 100 / top];
@@ -361,7 +362,7 @@
     regionAt: regionAt, bigLeaders: bigLeaders, regionLeader: regionLeader, countryLeader: countryLeader,
     addStations: addStations, allStations: allStations,
     distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
-    bestWindow: bestWindow, duel: duel,
+    bestWindow: bestWindow, duel: duel, beatsRecord: beatsRecord, PERFECT: PERFECT,
     LINES: LINES, TITLES: TITLES // display text, swapped in place by the phone's translations
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
