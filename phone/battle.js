@@ -105,12 +105,12 @@
     },
     kitsu: {
       passive: { id: 'sly', name: 'Ninja Focus', desc: '+{a}% critical chance; critical hits deal 1.7x instead of 1.5x.', v: function () { return { a: 6 }; } },
-      active: { id: 'emberfeint', name: 'Pod Feint', desc: '{a}x damage that can't be dodged, and the foe loses its next turn.', v: function () { return { a: 1.4 }; } },
+      active: { id: 'emberfeint', name: 'Pod Feint', desc: '{a}x damage that can\'t be dodged, and the foe loses its next turn.', v: function () { return { a: 1.4 }; } },
       third: { id: 'shadowstep', name: 'Shadow Step', desc: 'After a critical hit, +25% chance to dodge the next attack.', v: function () { return {}; } }
     },
     pistachio: {
       passive: { id: 'regen', name: 'Cool Down', desc: 'Heals {a}% HP after each of its own actions.', v: function () { return { a: 0.8 }; } },
-      active: { id: 'mistbreath', name: 'Brain Freeze', desc: '{a}x damage that can't be dodged, then heals 6% HP.', v: function () { return { a: 1.7 }; } },
+      active: { id: 'mistbreath', name: 'Brain Freeze', desc: '{a}x damage that can\'t be dodged, then heals 6% HP.', v: function () { return { a: 1.7 }; } },
       third: { id: 'brainchill', name: 'Brain Chill', desc: 'Brain Freeze also slows the foe\'s next action.', v: function () { return {}; } }
     },
     yolk: {
@@ -140,7 +140,7 @@
     },
     luna: {
       passive: { id: 'starlight', name: 'Sugar Rush', desc: 'Once per battle, below 30% HP: heals {a}% HP and fills the skill meter.', v: function () { return { a: 15 }; } },
-      active: { id: 'shootingstar', name: 'Hawthorn Barrage', desc: 'Three candied strikes of {a}x damage that can't be dodged.', v: function () { return { a: 0.65 }; } },
+      active: { id: 'shootingstar', name: 'Hawthorn Barrage', desc: 'Three candied strikes of {a}x damage that can\'t be dodged.', v: function () { return { a: 0.65 }; } },
       third: { id: 'twinbond', name: 'Twin Bond', desc: 'Sugar Rush also gives a shield of 10% of max HP.', v: function () { return {}; } }
     },
     yue: {
