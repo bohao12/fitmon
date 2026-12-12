@@ -129,6 +129,7 @@
       if (typeof x === 'string') { if (s.seenOld.indexOf(x) < 0) s.seenOld.push(x); }
       else if (x && typeof x === 'object' && typeof x.id === 'string') s.seen.push({ id: x.id, at: int(x.at, 0, 9e15, 0) });
     });
+    s.seen.sort(function (x, y) { return y.at - x.at; }); // newest start first, so the oldest is forgotten first
     s.seenFloor = int(raw.seenFloor, 0, 9e15, 0);
     s.tz = raw.tz == null ? null : int(raw.tz, -900, 900, null);
     s.tickets = int(raw.tickets, 0, 1e4, 0);
@@ -246,7 +247,11 @@
     // can't be added now. This is not a confirmed duplicate, so the scanner must not say "tap Scanned".
     if (id && at && at <= S.seenFloor) return { entry: null, duel: null, tooOld: true };
     if (id) {
-      S.seen.unshift({ id: id, at: at });
+      // Kept newest start first (not scan order): a late-scanned old workout must be the first forgotten,
+      // or the floor would jump past newer workouts that were never scanned.
+      var k = 0;
+      while (k < S.seen.length && S.seen[k].at > at) k++;
+      S.seen.splice(k, 0, { id: id, at: at });
       while (S.seen.length > SEEN_MAX) S.seenFloor = Math.max(S.seenFloor, S.seen.pop().at);
     }
     // A demo workout (fake heart rate) never pays. Watch workouts carry exact energy (w.energy, e.g. 12.75):
@@ -347,9 +352,11 @@
     b.weekDays = weekDays(S, now);
     var score = effort;
     if (score > S.best.score) {
-      var old = S.best.score;
+      var old = S.best.score, oldAt = S.best.at;
       S.best = { score: score, at: entry.at };
-      var pay = old > 0 ? PB_BONUS : 0;
+      // Only a workout newer than the old record pays: a strong old workout scanned late still sets the
+      // record, but the bonus doesn't depend on the order the codes were scanned in.
+      var pay = old > 0 && entry.at > oldAt ? PB_BONUS : 0;
       S.energy += pay; b.energy += pay;
       b.pb = { old: old, score: score, bonus: pay };
     }

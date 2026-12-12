@@ -29,7 +29,16 @@
     try { const j = JSON.stringify(S); localStorage.setItem(KEY, j); lastJson = j; return true; }
     catch (e) { return false; }
   };
-  const loadLocal = () => { try { const j = localStorage.getItem(KEY); lastJson = j; return JSON.parse(j || 'null'); } catch (e) { return null; } };
+  // A save that can't be read (damaged, cut short) is copied aside before a new one replaces it, so it
+  // can still be recovered by hand. Only the first damaged copy is kept.
+  const loadLocal = () => {
+    let j = null;
+    try { j = localStorage.getItem(KEY); lastJson = j; return JSON.parse(j || 'null'); }
+    catch (e) {
+      try { if (j && !localStorage.getItem(KEY + '-damaged')) localStorage.setItem(KEY + '-damaged', j); } catch (e2) { /* no room */ }
+      return null;
+    }
+  };
   // Another tab (or a QR link that opened a second tab) may have saved since this one last looked.
   // Every action starts from the latest save, so one tab can never write over another's progress.
   function refresh() {
@@ -614,7 +623,7 @@
       won = f.battle.winner === 0;
       const r = commit(S => G.finishBotFight(S, f.bot, won, f.fid));
       if (r.reason === 'settled' || r.away) note = t('This fight was already counted as left (FitMon was opened in another tab).');
-      else if (!r.ok) note = t('This result couldn\'t be saved on this phone.');
+      else if (!r.ok) { note = t('This result couldn\'t be saved on this phone. Free up space, then tap Save result.'); f.unsaved = true; }
       else if (!won) note = t('Train every day (or bring a pet with stronger skills) and come back.');
       else note = r.firstWin ? t('First win! +{n} energy.', { n: r.reward }) + (f.bot + 1 < B.BOTS.length ? t(' Next bot unlocked.') : t(' Ladder cleared!')) : t('You won.');
     } else {
@@ -630,6 +639,7 @@
     $('say').innerHTML = `<b>${won ? t('You win!') : t('You lost.')}</b> ${opp.name}: “${won ? opp.lose : opp.win}”<small>${note}${e && e.timeout ? t(' (Decided on HP left.)') : ''}</small>`;
     $('a-run').hidden = true; $('a-end').hidden = false;
     $('a-again').hidden = !f.live;
+    $('a-again').textContent = f.unsaved ? t('Save result') : t('Rematch');
     skillUi();
     render();
   }
@@ -674,8 +684,27 @@
     if (forfeit) toast(t('You left the fight: it counts as a loss'));
     else if (duel) toast(duel.practice ? t('Practice duel with a test workout: no reward, and your challenge stays open.') : duel.won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: duel.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.'));
   });
-  $('a-back').addEventListener('click', closeArena);
-  $('a-again').addEventListener('click', () => { if (fight && fight.live) startFight(fight.what); });
+  // A finished fight whose result couldn't be saved is still marked as running, so it would count as a
+  // loss next time. Saving again keeps the real result; leaving tries once more without asking.
+  function saveUnsaved() {
+    const f = fight;
+    if (!f || !f.unsaved) return true;
+    const r = commit(S => G.finishBotFight(S, f.bot, f.battle.winner === 0, f.fid));
+    if (r.ok || r.reason === 'settled') { f.unsaved = false; return true; }
+    return false;
+  }
+  $('a-back').addEventListener('click', () => {
+    if (fight && fight.unsaved && !saveUnsaved()) toast(t('The result still couldn\'t be saved, so this fight will count as a loss.'));
+    closeArena();
+  });
+  $('a-again').addEventListener('click', () => {
+    if (!fight || !fight.live) return;
+    if (fight.unsaved) {
+      if (saveUnsaved()) { $('a-again').textContent = t('Rematch'); toast(t('Result saved')); render(); }
+      return;
+    }
+    startFight(fight.what);
+  });
 
   // ---- syncing workouts (sample data until the server exists) ----
   // A synced workout may settle an open leader challenge; then the duel plays in the arena.
@@ -907,7 +936,9 @@
     const r = SY.decode(location.href);
     const res = r.ok ? takeWorkout(r.workout) : null;
     if (!r.ok) toast(t('That isn\'t a FitMon workout code.'));
-    if (res && res.failed) return;
+    // Keep the link while the workout could still be added later: not saved, another tab playing, or the
+    // watch clock ahead (it stops being "in the future" once the time comes).
+    if (res && (res.failed || res.away || res.future)) return;
     try {
       const u = new URL(location.href);
       u.searchParams.delete('w');
@@ -1178,13 +1209,17 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); render(); } });
   setInterval(() => { if (!document.hidden && S.challenge) challengeCard(); }, 30000);
 
-  $('away-btn').addEventListener('click', claimTab);
+  // A workout link that waited while another tab was playing is added once you play here.
+  $('away-btn').addEventListener('click', () => { claimTab(); linkedWorkout(); });
   document.querySelectorAll('.tools, label.here').forEach(el => { el.hidden = !TEST; });
 
   function boot(d) {
     claimTab();
     const raw = d && d.owned ? d : loadLocal();
-    S = G.sanitize(raw);
+    try { S = G.sanitize(raw); } catch (e) {
+      try { const j = localStorage.getItem(KEY); if (j && !localStorage.getItem(KEY + '-damaged')) localStorage.setItem(KEY + '-damaged', j); } catch (e2) { /* no room */ }
+      S = G.newSave();
+    }
     // A bot fight left by closing or reloading the page counts as a loss, like the Leave button.
     if (S.battle.active && commit(S => ({ ok: G.abandonedFight(S) })).ok) setTimeout(() => toast(t('Your last fight was left unfinished, so it counts as a loss')), 600);
     render();

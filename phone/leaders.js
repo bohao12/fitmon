@@ -301,12 +301,16 @@
   /*
    * Plays two best-10-minute windows out as a pet battle: one round per minute, the challenger (side 0)
    * hits first with that minute's effort, then the leader (side 1). Both start at 100 HP and damage is
-   * scaled so the higher total lands the final blow on the last round. A tie stays with the leader.
+   * scaled so the higher total lands the final blow on the last round. A tie stays with the leader,
+   * except a tie at a perfect record.
    * Events use the same shape as battle.js events, plus `minute`.
    */
+  var PERFECT = WINDOW_MIN * 5;
   function duel(myEffort, theirEffort) {
     var a = bestWindow(myEffort), b = bestWindow(theirEffort);
-    var won = a.score > b.score;
+    // Nobody can score above a perfect record (every minute at effort 5), so matching one takes it:
+    // otherwise a perfect record could never be beaten.
+    var won = a.score > b.score || (a.score >= PERFECT && b.score >= PERFECT);
     var top = Math.max(a.score, b.score, 0.1);
     // In a tie the challenger's damage is scaled down a little so the leader wins the last exchange.
     var scale = [100 / (won || a.score < b.score ? top : top * 1.02), 100 / top];

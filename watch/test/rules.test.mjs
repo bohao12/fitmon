@@ -201,11 +201,22 @@ test('demo workouts travel as demo, and the watch tracks what was sent', () => {
   assert.ok(st.unsynced >= 0 && st.unsynced < 1e-6)
 })
 
-test('a forward clock jump adds at most one tick of workout time', () => {
+test('a forward clock jump adds at most 10 minutes of workout time and one tick of credit', () => {
   const s = createSession(0)
   for (let t = 1; t <= 570; t++) tickSession(s, t * 1000, hrIn(3)) // 9:30
   tickSession(s, 570000 + 3600000, hrIn(3)) // watch time moved an hour ahead
-  assert.ok(elapsedSec(s) <= 575)
+  assert.equal(elapsedSec(s), 570 + 600)
+  assert.equal(s.zoneMs[3], 570000 + MAX_TICK_MS)
+})
+
+test('a paused timer (screen off) keeps the workout time but earns only one tick', () => {
+  const s = createSession(0)
+  for (let t = 1; t <= 60; t++) tickSession(s, t * 1000, hrIn(3))
+  tickSession(s, 60000 + 180000, hrIn(3)) // next tick 3 minutes late
+  assert.equal(elapsedSec(s), 240)
+  assert.equal(s.zoneMs[3], 60000 + MAX_TICK_MS)
+  const effort = s.effortByMin.reduce((a, x) => a + x, 0)
+  assert.ok(Math.abs(effort - 3 * (60000 + MAX_TICK_MS) / 60000) < 1e-9)
 })
 
 test('bonusReady matches the phone rule: 10+ min, effort 10+ in the best 10 min, not a demo', () => {

@@ -107,6 +107,18 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 - "Make partner" compares both pets' Auto odds against the next bot instead of their levels.
 - Leader replays say "Close replay" / "Skip to result"; only bot fights say "Forfeit". Stronger contrast on violet buttons and badges.
 
+**Daily capsule on the watch, MRT areas, regions and countries**
+- The first bonus-ready workout of the day gives a capsule on the watch: tap to shake and open it. The pet comes from the workout id, and the phone adds the same pet when it scans that code (no pity effect, empty if synced more than 2 days late).
+- Areas: each metro station is an area (Singapore's 186 MRT/LRT stations are built in; other cities' stations come from OpenStreetMap once per ~10 km tile and are kept 30 days). Each city splits into Central/North/East/South/West regions, and each country has one leader. A region leader opens after you lead 3 station areas in it, the country leader after you lead 2 regions. Singapore and 23 Chinese cities have regions; elsewhere the 1 km grid is used. Mainland China may block OpenStreetMap: a release there needs a licensed map (AMap, Baidu).
+- All pets use one soft curved smile (no lips or tongue).
+
+**Sixth review round**
+- The phone forgets the oldest-*started* workout first (not the first scanned), so a late scan of an old workout can't refuse newer unscanned ones.
+- A won bot fight that couldn't be saved offers "Save result" instead of turning into a loss on the next open.
+- The watch keeps workout time across a paused timer (screen off) up to 10 minutes; heart-rate credit is still capped at 5 s per tick.
+- Personal-best bonus pays only for a workout newer than the old record, so scan order doesn't change rewards. Matching a perfect record (50) takes the area.
+- A workout link stays in the address when it couldn't be added yet (save failed, another tab playing, watch clock ahead). An unreadable save is copied to `pulsepal-pet-damaged` before a new one starts.
+
 ## Iteration 2: real sync
 
 - Small server (accounts, device pairing code shown on the watch, workout upload with ids, acknowledgements).

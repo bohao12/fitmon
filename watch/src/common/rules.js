@@ -25,7 +25,10 @@ export const EFFORT_PER_MIN = [0, 1, 2, 3, 4, 5]
 
 export const HR_FRESH_MS = 10000 // a reading older than this no longer counts
 export const MAX_TICK_MS = 5000 // a late timer can credit at most this much heart-rate time at once
-export const MAX_GAP_MS = MAX_TICK_MS // the workout clock moves at most this much per tick, so a late timer or a changed watch time adds at most 5 s
+// The workout clock moves at most this much per tick. A paused timer (screen off) still counts its time,
+// up to 10 minutes; a bigger jump is taken as the watch time being changed. Heart-rate credit stays at
+// MAX_TICK_MS, so a gap with no fresh readings never earns energy or effort.
+export const MAX_GAP_MS = 10 * 60000
 export const MAX_SESSION_SEC = 12 * 3600 // a workout left running this long finishes by itself (the phone takes up to 24 h)
 export const MAX_WORKOUTS = 50 // sent and demo workouts kept for the record
 export const MAX_PENDING = 100 // workouts still waiting for the phone are kept up to this many

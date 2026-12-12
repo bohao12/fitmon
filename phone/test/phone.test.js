@@ -704,3 +704,41 @@ test('stations found at run time (any city) become areas', () => {
   assert.ok(Game.startChallenge(S, near[0], { here: true, now: t0 }).ok);
   assert.equal(Game.sanitize(JSON.parse(JSON.stringify(S))).challenge.id, 'S_n468916502');
 });
+
+test('a perfect record can be taken by matching it; other ties stay with the leader', () => {
+  const perfect = Array(10).fill(5), good = Array(10).fill(4);
+  assert.equal(Leaders.duel(perfect, perfect).won, true);
+  assert.equal(Leaders.duel(good, good).won, false);
+  assert.equal(Leaders.duel(good, perfect).won, false);
+});
+
+test('a late-scanned old workout is forgotten first, so newer unscanned workouts still add', () => {
+  const S = Game.newSave(), now = 1.9e12;
+  // 1000 recent workouts, then one from long ago scanned last.
+  for (let i = 0; i < Game.SEEN_MAX; i++) Game.addWorkout(S, { id: 'r' + i, at: now - 1e8 + i * 1000, min: 1, e: 0 }, now);
+  Game.addWorkout(S, { id: 'old', at: now - 9e8, min: 1, e: 0 }, now);
+  assert.equal(S.seen.length, Game.SEEN_MAX);
+  assert.equal(S.seenFloor, now - 9e8);
+  // A workout between the oldest kept and the newest was never scanned: it must still be added.
+  const res = Game.addWorkout(S, { id: 'mid', at: now - 1e8 + 500, min: 1, e: 0 }, now);
+  assert.ok(res.entry && !res.tooOld);
+  // The save keeps that order after a reload.
+  const R = Game.sanitize(JSON.parse(JSON.stringify(S)));
+  for (let i = 1; i < R.seen.length; i++) assert.ok(R.seen[i - 1].at >= R.seen[i].at);
+});
+
+test('the personal best bonus does not depend on scan order', () => {
+  const now = 1.9e12, day = 864e5;
+  const strongOld = { id: 'a', at: now - 2 * day, min: 20, energy: 10, effortByMin: Array(20).fill(4) };
+  const weakNew = { id: 'b', at: now - day, min: 20, energy: 10, effortByMin: Array(20).fill(2) };
+  const pbPaid = order => {
+    const S = Game.newSave();
+    S.best = { score: 10, at: now - 3 * day };
+    let paid = 0;
+    order.forEach(w => { const r = Game.addWorkout(S, Object.assign({}, w), now); if (r.bonus && r.bonus.pb) paid += r.bonus.pb.bonus; });
+    return { paid, best: S.best.score };
+  };
+  const a = pbPaid([strongOld, weakNew]), b = pbPaid([weakNew, strongOld]);
+  assert.equal(a.best, 40); assert.equal(b.best, 40);
+  assert.equal(a.paid, b.paid);
+});
