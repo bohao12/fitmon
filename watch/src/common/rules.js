@@ -222,7 +222,7 @@ export function pendingRoom(raw) { return Math.max(0, MAX_PENDING - pendingWorko
 export const SYNC_PREFIX = 'PP1'
 // Optional: the phone app's https address (e.g. 'https://example.pages.dev/'). When set, the code is a
 // link, so the phone's normal camera or WeChat scanner opens the app and adds the workout.
-export const SYNC_URL = ''
+export const SYNC_URL = 'https://bohao12.github.io/fitmon/'
 export const WINDOW_MIN = 10 // same as phone/leaders.js
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
@@ -251,15 +251,19 @@ export function bestWindow(effortByMin) {
   return m.slice(start, start + WINDOW_MIN)
 }
 
+// The QR text: a link to the phone app carrying the code (so any camera opens it), or the bare code.
 export function encodeWorkout(w) {
+  const code = encodeCode(w)
+  return SYNC_URL ? SYNC_URL + '#w=' + code : code
+}
+export function encodeCode(w) {
   const best = bestWindow(w.effortByMin).map(e => {
     const v = Math.max(0, Math.min(500, Math.round(e * 100)))
     return B64[v >> 6] + B64[v & 63]
   }).join('')
   const id = String(w.id || '').replace(/[^0-9a-z]/gi, '').slice(0, 24)
   const body = [SYNC_PREFIX, id, b36(w.at), b36(w.sec), b36(w.avgHr), b36((w.energy || 0) * 1000), w.demo ? 1 : w.capsule ? CAPSULE_POOL + 1 : 0, best].join('.')
-  const code = body + '.' + checkOf(body)
-  return SYNC_URL ? SYNC_URL + '#w=' + code : code
+  return body + '.' + checkOf(body)
 }
 
 function isPending(w) { return !w.synced && !w.demo && !!w.id }

@@ -18,7 +18,7 @@ npm install
 npm run build
 ```
 
-The package lands in `watch/dist/com.pulsepal.watch.debug.0.1.8.rpk`. Install it with AstroBox.
+The package lands in `watch/dist/com.pulsepal.watch.debug.0.1.9.rpk`. Install it with AstroBox.
 
 ## Run it on your phone
 
@@ -29,6 +29,26 @@ python -m http.server 8765 --bind 0.0.0.0 --directory phone
 ```
 
 Then open `http://<your PC's IP>:8765` on the phone. Add `?test=1` (for example `http://<your PC's IP>:8765/?test=1`) to show the test tools: sample workouts (energy only, no bonuses or records) and “pretend I'm there” for leaders. Over plain http, the browser blocks location and the live camera: the map stays on the sample area and scanning uses **Use a photo**. For the live camera and real location, put the `phone` folder on any https static host (Cloudflare Pages, Netlify, GitHub Pages).
+
+## Online: where everything runs
+
+Nothing runs on your own computer.
+
+- **Phone app**: https://bohao12.github.io/fitmon/ (GitHub Pages). Every push to `main` runs the tests and publishes `phone/` (`.github/workflows/pages.yml`).
+- **Multiplayer API**: https://fitmon-api.fitmon.workers.dev (Cloudflare Worker `server/api.mjs` + D1 database `fitmon`, free tier). It stores which real player leads each area; areas nobody has taken keep their generated leader. Settings: `wrangler.toml`. The phone finds it through `phone/config.js` (empty there = offline game).
+- **Watch**: its QR code is a link to the phone app (`SYNC_URL` in `watch/src/common/rules.js`), so any phone camera or WeChat opens FitMon with the workout added.
+
+Updating the API (needs `npx wrangler login` once):
+
+```
+npm install
+npm test
+npm run deploy:api        # server/api.mjs
+npm run db:init           # only after changing server/schema.sql (CREATE IF NOT EXISTS)
+npm run dev:api           # local copy on http://localhost:8787 (npm run db:local first)
+```
+
+Free-tier limits that matter: D1 allows 100,000 row writes and 5 million row reads a day; the API keeps reads write-free and limits requests per player and per address. `*.workers.dev` and `*.github.io` can be slow or blocked in mainland China; a custom domain (with ICP filing for hosting in China) fixes that later.
 
 ## Watch to phone: QR code
 

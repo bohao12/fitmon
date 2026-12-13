@@ -133,7 +133,7 @@ test('zones', () => {
 
 // ---- QR sync to the phone ----
 import { createRequire } from 'node:module'
-import { encodeWorkout, pendingWorkouts, markSynced, bestWindow, SYNC_PREFIX } from '../src/common/rules.js'
+import { encodeWorkout, encodeCode, pendingWorkouts, markSynced, bestWindow, SYNC_PREFIX, SYNC_URL } from '../src/common/rules.js'
 const PhoneSync = createRequire(import.meta.url)('../../phone/sync.js')
 
 function realWorkout(minutes, hr) {
@@ -145,8 +145,11 @@ function realWorkout(minutes, hr) {
 
 test('a watch workout survives the QR code into the phone app', () => {
   const w = realWorkout(31, hrIn(3))
-  const code = encodeWorkout(w)
+  const code = encodeCode(w)
   assert.ok(code.startsWith(SYNC_PREFIX + '.'))
+  // The QR is a link to the phone app with the code after #w=, still small enough to scan easily.
+  const link = encodeWorkout(w)
+  assert.ok(link === (SYNC_URL ? SYNC_URL + '#w=' : '') + code && link.length < 130, link)
   assert.ok(code.length < 90, 'short enough for a small QR code: ' + code.length)
   const r = PhoneSync.decode(code)
   assert.equal(r.ok, true)
@@ -166,7 +169,7 @@ test('a 4-hour workout still fits, and edited or damaged codes are refused', () 
   let now = 0
   for (let i = 0; i < 250 * 60; i++) { now += 1000; tickSession(s, now, i < 240 * 60 ? hrIn(2) : hrIn(5)) }
   const long = finishSession(s, now)
-  const code = encodeWorkout(long)
+  const code = encodeCode(long)
   assert.ok(code.length < 90)
   const lr = PhoneSync.decode(code)
   assert.equal(lr.ok, true)
@@ -174,7 +177,7 @@ test('a 4-hour workout still fits, and edited or damaged codes are refused', () 
   // effort 3.04 a minute survives (it beats a 30.2 record)
   const near = PhoneSync.decode(encodeWorkout({ id: 'n1', at: 1, sec: 600, avgHr: 150, energy: 20, effortByMin: Array(10).fill(3.04) }))
   assert.ok(Math.abs(near.workout.effortByMin.reduce((a, x) => a + x, 0) - 30.4) < 1e-9)
-  const parts = encodeWorkout(realWorkout(20, hrIn(2))).split('.')
+  const parts = encodeCode(realWorkout(20, hrIn(2))).split('.')
   const bump = parts.slice(); bump[5] = (parseInt(bump[5], 36) * 10).toString(36)
   assert.equal(PhoneSync.decode(bump.join('.')).reason, 'check')
   assert.equal(PhoneSync.decode(parts.slice(0, 8).join('.')).reason, 'format')
@@ -238,8 +241,8 @@ test('daily capsule: the first bonus workout of the day carries it, and the QR s
   assert.equal(st.workouts[2].capsule, undefined)
   st = R.addWorkout(st, w('a4', at + 86400e3, 900, 3))     // tomorrow: a new capsule
   assert.equal(st.workouts[3].capsule, true)
-  assert.equal(R.encodeWorkout(st.workouts[1]).split('.')[6], String(R.CAPSULE_POOL + 1))
-  assert.equal(R.encodeWorkout(st.workouts[2]).split('.')[6], '0')
+  assert.equal(R.encodeCode(st.workouts[1]).split('.')[6], String(R.CAPSULE_POOL + 1))
+  assert.equal(R.encodeCode(st.workouts[2]).split('.')[6], '0')
   const demo = R.addWorkout({}, Object.assign(w('d1', at, 900, 3), { demo: true }))
   assert.equal(demo.workouts[0].capsule, undefined)
   // Same pet every time, odds close to the phone's summon odds.

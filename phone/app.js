@@ -394,7 +394,7 @@
       const d = what.duel, c = d.leader, lines = leaderLines(c);
       f = {
         key: 'duel', live: false, events: d.events, duel: d, max: [100, 100], pets: [S.partner, c.pet],
-        opp: { name: c.name, title: t('Area leader · tier {n}', { n: c.tier }), intro: lines.intro, win: lines.win, lose: lines.lose },
+        opp: { name: esc(c.name), title: t('Area leader · tier {n}', { n: c.tier }), intro: lines.intro, win: lines.win, lose: lines.lose },
         names: [G.look(S.partner).name, t("{owner}'s {pet}", { owner: c.name, pet: G.look(c.pet).name })]
       };
     } else {
@@ -991,7 +991,7 @@
     const h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000);
     const best = LD.bestWindow(c.record.effortByMin);
     el.hidden = false;
-    el.innerHTML = `<h2>${t('Challenge: {name}', { name: c.name })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
+    el.innerHTML = `<h2>${t('Challenge: {name}', { name: esc(c.name) })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
       (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
         ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })}` +
         (S.best.score ? ' ' + (LD.beatsRecord(S.best.score, best.score) ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : best.score >= LD.PERFECT ? t('Your best so far is {p}. Match {s} to win.', { p: S.best.score, s: best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
@@ -1016,7 +1016,7 @@
   // Fresh leader data arrived: update an open challenge's record, then redraw the list.
   function fresh(real) {
     const c = S.challenge, r = c && real[c.id];
-    if (r && r.player !== NET.myId()) commit(S => ({ ok: G.updateChallenge(S, r) }));
+    if (r && r.pub !== NET.myId()) commit(S => ({ ok: G.updateChallenge(S, r) }));
     leaderRows();
   }
   // The server didn't accept a win (someone set a higher record first, or the code was refused).
@@ -1035,14 +1035,16 @@
   function netSync(force) {
     if (!NET || online.busy || document.hidden || (!force && Date.now() - online.at < 60000)) return;
     online.busy = true;
-    let imported = false;
-    try { imported = localStorage.getItem('fitmon-imported') === '1'; } catch (e) { /* storage off */ }
-    const mine = imported ? [] : Object.keys(S.areas).map(id => ({ id, effort: S.areas[id].effortByMin, time: S.areas[id].at }));
+    let first = false;
+    try { first = localStorage.getItem('fitmon-online') !== '1'; } catch (e) { /* storage off */ }
     NET.ensure(S.partner).then(() => NET.flush()).then(claimOutcomes)
-      .then(() => NET.sync({ pet: S.partner, areas: mine }))
+      .then(() => NET.sync({ pet: S.partner }))
       .then(b => {
-        try { localStorage.setItem('fitmon-imported', '1'); } catch (e) { /* storage off */ }
-        commit(S => { G.syncAreas(S, b.areas, NET.waiting()); return { ok: true }; });
+        // Areas won before online play don't carry over (the server never saw those workouts).
+        const offline = first ? Object.keys(S.areas).length : 0;
+        try { localStorage.setItem('fitmon-online', '1'); } catch (e) { /* storage off */ }
+        commit(S => { G.syncAreas(S, b.areas, NET.waiting().concat(b.more ? Object.keys(S.areas) : [])); return { ok: true }; });
+        if (offline) toast(t('Online play is on! Areas you won offline don’t carry over: win them again to lead them for everyone.'));
         if (b.lost && b.lost.length) {
           online.lost = b.lost.concat(online.lost).slice(0, 5);
           const x = b.lost[0];
@@ -1066,7 +1068,7 @@
       (online.error ? ` <small>${t('Offline right now: wins are sent when you are back online.')}</small>` : '') + '</p>' +
       online.lost.map(x => `<p class="note lost">${t('{name} took {area} from you (record {s}). Win it back!', { name: esc(x.by), area: esc(x.title || x.area), s: x.score })}</p>`).join('') +
       (online.top.length ? `<details class="top"><summary>${t('Top area leaders')}</summary><ol>` +
-        online.top.map(p => `<li${p.player === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : '');
+        online.top.map(p => `<li${p.pub && p.pub === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : '');
   }
   $('ld-online').addEventListener('click', e => {
     if (!e.target.closest('#ld-rename')) return;
@@ -1088,7 +1090,7 @@
     if (NET) {
       const real = NET.leaders(map.list.concat(map.big).map(ld => ld.id), fresh);
       const me = NET.myId();
-      const withReal = ld => { const r = real[ld.id]; return !r || ld.mine || r.player === me ? ld : Object.assign({}, ld, { name: esc(r.name), pet: r.pet, record: { effortByMin: r.effort, score: r.score }, real: true }); };
+      const withReal = ld => { const r = real[ld.id]; return !r || ld.mine || (me && r.pub === me) ? ld : Object.assign({}, ld, { name: r.name, pet: r.pet, record: { effortByMin: r.effort, score: r.score }, real: true }); };
       map.list = map.list.map(withReal); map.big = map.big.map(withReal);
     }
     onlineCard();
@@ -1105,7 +1107,7 @@
         : t('Lead {n} regions of {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have });
       const sub = ld.mine ? t('You lead {area} · your record {s}', { area: title, s: ld.record.score })
         : `${what} · ${title} · ${t('record <b>{s}</b> · +{r}', { s: ld.record.score, r: ld.reward })}${ready ? '' : '<br>' + need}`;
-      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
+      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
     }).join('');
     map.big.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('leaders').innerHTML = map.list.map(ld => {
@@ -1117,7 +1119,7 @@
       let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
       // Your own best 10 minutes next to their record, so you know which leaders you can already beat.
       if (!ld.mine && S.best.score) sub += ` · <span class="chance ${S.best.score > ld.record.score ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
-      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
+      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
     }).join('');
     map.list.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
@@ -1173,7 +1175,7 @@
       return;
     }
     confirmLeader = { id: '', at: 0 };
-    const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample, practice: !LD.canChallenge(ld) }));
+    const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample, practice: map.sample || map.pretend || !LD.canChallenge(ld) }));
     if (!r.ok) {
       if (r.failed) return;
       if (r.reason === 'locked') toast(t('Not yet: lead {need} areas below it first ({have}/{need}).', { need: r.need, have: r.have }));

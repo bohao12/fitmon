@@ -12,4 +12,24 @@ ALLOWED_ORIGINS = "https://bohao12.github.io"
 [[d1_databases]]
 binding = "DB"
 database_name = "fitmon"
-database_id = "REPLACE_WITH_DATABASE_ID"
+database_id = "36029408-73f1-4a04-9bd3-241a7d246559"
+
+# Rate limits without database writes (period must be 10 or 60 seconds).
+[[ratelimits]]
+name = "HELLO_LIMIT"   # new players, per IP
+namespace_id = "1101"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "READ_LIMIT"    # leader lookups and the top list, per IP
+namespace_id = "1102"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "WRITE_LIMIT"   # claims and renames, per player
+namespace_id = "1103"
+simple = { limit = 10, period = 60 }
+
+# Daily clean-up of old used-workout rows and take notices.
+[triggers]
+crons = ["17 19 * * *"]

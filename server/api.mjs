@@ -4,41 +4,52 @@
  * on the phone. Areas nobody has taken yet keep their generated leader (phone/leaders.js), which the
  * server rebuilds from the area id to check a claim.
  *
- *   POST /api/hello   { name, pet }                       -> { id, token, name }      new player
- *   POST /api/me      { name?, pet?, since? }  (auth)     -> { id, name, pet, areas, lost, last }
- *   GET  /api/areas?ids=a,b,c                             -> { areas: { id: leader } }
+ *   POST /api/hello   { name, pet }                          -> { id, token, pub, name }   new player
+ *   POST /api/me      { name?, pet?, since? }   (auth)       -> { pub, name, pet, areas, more, lost, last }
+ *   GET  /api/areas?ids=a,b,c                                -> { areas: { id: { pub, name, pet, score, effort } } }
  *   POST /api/claim   { area, code, since, at?, title? } (auth) -> { won, record, mine } or { error }
- *   POST /api/import  { areas: [...] }         (auth)     -> { kept: [ids] }   once, areas won offline
- *   GET  /api/top                                         -> { top: [{ name, pet, areas }] }
+ *   GET  /api/top                                            -> { top: [{ pub, name, pet, areas }] }
  *
- * Auth: "Authorization: Bearer <id>.<token>". The token is random; only its SHA-256 is stored.
+ * Auth: "Authorization: Bearer <id>.<token>". Both are random; only the token's SHA-256 is stored, and the
+ * id is never shown to other players (they see `pub`, a separate random id).
+ *
+ * Free-tier budget (D1: 100k row writes and 5M row reads a day, 50 queries per request): reads never
+ * write, rate limits use Workers rate-limit bindings (no database rows), `seen` is written at most hourly,
+ * names are joined from players instead of copied into areas, and /top is cached for 5 minutes.
+ *
  * Anti-cheat is light: the watch's QR check can be forged by anyone who reads the code, so the server
- * only makes cheating less convenient (one area per workout, recent workouts only, rate limits).
+ * only makes cheating less convenient (one area per workout, recent 10+ minute workouts, rate limits).
+ * Keep area rewards modest; a record is not proof of exercise.
  */
 import Leaders from '../phone/leaders.js';
 import Sync from '../phone/sync.js';
 
-const HOUR = 3600e3;
+const API_VERSION = 1;
+const HOUR = 3600e3, DAY = 24 * HOUR;
 const CHALLENGE_MS = Leaders.CHALLENGE_HOURS * HOUR;
-const LATE_SYNC_MS = 24 * HOUR;          // same as phone/game.js: a workout may sync up to a day late
-const FUTURE_MS = 5 * 60e3;              // watch clocks drift a little
+const LATE_SYNC_MS = DAY;                // same as phone/game.js: a workout may sync up to a day late
+const CLOCK_MS = 5 * 60e3;               // watch and phone clocks drift a little
+const MIN_SEC = Leaders.WINDOW_MIN * 60; // a claim needs a full best-10-minute window
 const AREA_ID = /^(L-?\d{1,6}_-?\d{1,6}|S_(?:[A-Z]{2,3}\d{1,3}[A-Z]?|[nwr]\d{1,12})|R_[A-Z]{2,3}_[CNESW]|C_[A-Z]{2})$/;
 const REGION_ID = /^R_[A-Z]{2,3}_[CNESW]$/, COUNTRY_ID = /^C_[A-Z]{2}$/;
 const PETS = ['mochi', 'kumo', 'kuma', 'kitsu', 'pistachio', 'luna', 'bao', 'kueh', 'yolk', 'taro', 'ebi', 'duri', 'kopi', 'yue'];
-const MAX_IDS = 40, IMPORT_MAX = 30, TOP_N = 20;
-const LIMITS = { hello: [5, HOUR], claim: [30, HOUR], read: [600, HOUR], write: [120, HOUR] };
+const MAX_IDS = 40, TOP_N = 20, ME_AREAS = 1000, LOST_PAGE = 20, MAX_BODY = 8000;
+const SEEN_EVERY = HOUR, TOP_CACHE_MS = 5 * 60e3;
+const KEEP_USED_MS = CHALLENGE_MS + LATE_SYNC_MS + DAY, KEEP_TAKES_MS = 60 * DAY;
 
 // ---- helpers ------------------------------------------------------------------------------------
-function json(data, status, cors) {
-  return new Response(JSON.stringify(data), { status: status || 200, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
+function json(data, status, cors, extra) {
+  data.api = API_VERSION;
+  return new Response(JSON.stringify(data), { status: status || 200, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors, extra) });
 }
 const fail = (reason, status, cors) => json({ error: reason }, status || 400, cors);
 
 function corsFor(request, env) {
   const origin = request.headers.get('Origin') || '';
   const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const ok = !origin || allowed.includes('*') || allowed.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-  return ok && origin ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : ok ? {} : null;
+  const ok = !origin || allowed.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (!ok) return null;
+  return origin ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '86400' } : {};
 }
 
 async function sha256(text) {
@@ -49,26 +60,20 @@ function randomHex(bytes) { const a = new Uint8Array(bytes); crypto.getRandomVal
 // Equal-time compare, so a token can't be guessed byte by byte from response times.
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 
-// Display names: plain text, 1-16 characters, nothing that could be read as HTML.
-function cleanName(v) {
-  const s = typeof v === 'string' ? v.normalize('NFC').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim() : '';
-  return [...s].slice(0, 16).join('');
-}
+// Display text: plain, nothing that could be read as HTML.
+const plain = (v, n) => typeof v === 'string' ? [...v.normalize('NFC').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('') : '';
+const cleanName = v => plain(v, 16);
+const cleanTitle = v => plain(v, 48);
 const cleanPet = v => PETS.includes(v) ? v : 'mochi';
-const cleanTitle = v => typeof v === 'string' ? [...v.replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim()].slice(0, 48).join('') : '';
-function cleanEffort(arr) {
-  if (!Array.isArray(arr)) return [];
-  return arr.slice(0, 240).map(x => { x = Number(x); return isFinite(x) && x > 0 ? Math.min(5, Math.round(x * 100) / 100) : 0; });
-}
 
-async function limited(env, key, now) {
-  const kind = key.split(':')[0], [max, span] = LIMITS[kind];
-  const row = await env.DB.prepare('SELECT n, until FROM hits WHERE key = ?').bind(key).first();
-  if (!row || row.until <= now) { await env.DB.prepare('INSERT OR REPLACE INTO hits (key, n, until) VALUES (?, 1, ?)').bind(key, now + span).run(); return false; }
-  if (row.n >= max) return true;
-  await env.DB.prepare('UPDATE hits SET n = n + 1 WHERE key = ?').bind(key).run();
-  return false;
+// Rate limits: Cloudflare rate-limit bindings (approximate, per location, no database writes).
+// Missing bindings (local tests) mean no limit unless the test passes its own.
+async function allowed(env, binding, key) {
+  const rl = env[binding];
+  if (!rl || typeof rl.limit !== 'function') return true;
+  try { return (await rl.limit({ key })).success; } catch (e) { return true; }
 }
+const ipOf = request => request.headers.get('CF-Connecting-IP') || 'local';
 
 async function auth(request, env) {
   const m = /^Bearer ([a-f0-9]{16})\.([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
@@ -78,22 +83,35 @@ async function auth(request, env) {
   return p;
 }
 
+// JSON object bodies only, and never more than MAX_BODY bytes read into memory.
 async function body(request) {
-  const text = await request.text();
-  if (text.length > 20000) return null;
-  try { const v = JSON.parse(text || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch (e) { return null; }
+  const len = Number(request.headers.get('Content-Length'));
+  if (len > MAX_BODY) return null;
+  if (!request.body) return {};
+  const reader = request.body.getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) { try { await reader.cancel(); } catch (e) { /* ignore */ } return null; }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  parts.forEach(p => { bytes.set(p, at); at += p.byteLength; });
+  try { const v = JSON.parse(new TextDecoder().decode(bytes) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch (e) { return null; }
 }
 
-function publicLeader(row) {
-  return { player: row.player, name: row.name, pet: row.pet, score: row.score, effort: JSON.parse(row.effort), since: row.since };
-}
+// The area row with the leader's current name and pet (joined, so renaming never rewrites areas).
+const AREA_SELECT = 'SELECT a.*, p.name AS pname, p.pet AS ppet, p.pub AS ppub FROM areas a JOIN players p ON p.id = a.player';
 
 // The record to beat in an area: the real leader's, or the generated leader's when nobody holds it.
-async function currentOf(env, id, at) {
-  const row = await env.DB.prepare('SELECT * FROM areas WHERE id = ?').bind(id).first();
-  if (row) return { row, score: row.score, name: row.name };
-  const L = Leaders.leaderById(id, at);
-  return L ? { row: null, score: L.record.score, name: L.name, npc: L } : null;
+async function currentOf(env, id, pos) {
+  const row = await env.DB.prepare(AREA_SELECT + ' WHERE a.id = ?').bind(id).first();
+  if (row) return { row, score: row.score, record: { name: row.pname, pet: row.ppet, score: row.score, effort: JSON.parse(row.effort) } };
+  const L = Leaders.leaderById(id, pos);
+  return L ? { row: null, npc: L, score: L.record.score, record: { name: L.name, pet: L.pet, score: L.record.score, effort: Leaders.bestWindow(L.record.effortByMin).mins } } : null;
 }
 
 // Region and country areas open after leading enough areas below them (same rule as phone/game.js).
@@ -109,142 +127,122 @@ async function unlocked(env, player, id) {
   return true;
 }
 
-// Where an area belongs (region, country), from the built-in data or the claimed position for OSM stations.
-function placeOf(id, L) {
-  if (REGION_ID.test(id)) return { region: id, country: L && L.country || null };
+// Where an area belongs. Once an area has a row its place never changes (a later claimant can't move a
+// station to another region by sending other coordinates).
+function placeOf(id, cur) {
+  if (cur.row) return { region: cur.row.region, country: cur.row.country, title: cur.row.title };
+  const L = cur.npc;
+  if (REGION_ID.test(id)) return { region: id, country: L.country || null };
   if (COUNTRY_ID.test(id)) return { region: null, country: id };
-  return { region: L && L.region || null, country: L && L.country || null };
+  return { region: L.region || null, country: L.country || null };
 }
 
-// Write a take: the area row (only if the leader is still the one we checked), the take, the used workout.
-async function take(env, p, id, cur, record, at, now, title, workoutId) {
-  const L = cur.npc || Leaders.leaderById(id, at.pos);
-  const place = placeOf(id, L);
-  const effort = JSON.stringify(record.mins);
+// One transaction: move the area (only if it is still exactly the version we checked), mark the workout
+// used, and record the take. A changed area makes every statement a no-op; a reused workout aborts all.
+async function take(env, p, id, cur, mine, w, now, title) {
+  const place = placeOf(id, cur);
+  const effort = JSON.stringify(mine.mins);
+  const rev = cur.row ? cur.row.rev + 1 : 1;
   const stmts = [];
-  if (workoutId) stmts.push(env.DB.prepare('INSERT INTO used (workout, player, area, at) VALUES (?, ?, ?, ?)').bind(workoutId, p.id, id, now));
   if (cur.row) {
-    stmts.push(env.DB.prepare('UPDATE areas SET player = ?, name = ?, pet = ?, effort = ?, score = ?, at = ?, since = ?, region = ?, country = ?, title = ? WHERE id = ? AND player = ? AND score = ?')
-      .bind(p.id, p.name, p.pet, effort, record.score, at.time, now, place.region, place.country, title || cur.row.title, id, cur.row.player, cur.row.score));
+    stmts.push(env.DB.prepare('UPDATE areas SET player = ?, effort = ?, score = ?, at = ?, since = ?, rev = ? WHERE id = ? AND rev = ?')
+      .bind(p.id, effort, mine.score, w.at, now, rev, id, cur.row.rev));
   } else {
-    stmts.push(env.DB.prepare('INSERT INTO areas (id, player, name, pet, effort, score, at, since, region, country, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
-      .bind(id, p.id, p.name, p.pet, effort, record.score, at.time, now, place.region, place.country, title || null));
+    stmts.push(env.DB.prepare('INSERT INTO areas (id, player, effort, score, at, since, rev, region, country, title) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
+      .bind(id, p.id, effort, mine.score, w.at, now, place.region, place.country, title || null));
+  }
+  const ours = 'EXISTS (SELECT 1 FROM areas WHERE id = ? AND player = ? AND rev = ?)';
+  stmts.push(env.DB.prepare('INSERT INTO used (workout, player, area, at) SELECT ?, ?, ?, ? WHERE ' + ours).bind(w.id, p.id, id, now, id, p.id, rev));
+  if (cur.row) {
+    stmts.push(env.DB.prepare('INSERT INTO takes (area, loser, winner_name, score, at, title) SELECT ?, ?, ?, ?, ?, ? WHERE ' + ours)
+      .bind(id, cur.row.player, p.name, mine.score, now, place.title || title || null, id, p.id, rev));
   }
   let res;
   try { res = await env.DB.batch(stmts); } catch (e) { return { error: /UNIQUE|constraint/i.test(String(e && e.message)) ? 'used' : 'busy' }; }
-  const changed = res[res.length - 1].meta && res[res.length - 1].meta.changes;
-  if (!changed) {
-    if (workoutId) await env.DB.prepare('DELETE FROM used WHERE workout = ?').bind(workoutId).run();
-    return { error: 'changed' }; // someone else took it a moment ago: the phone asks again
-  }
-  await env.DB.prepare('INSERT INTO takes (area, loser, winner, winner_name, score, at, title) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, cur.row ? cur.row.player : null, p.id, p.name, record.score, now, title || (cur.row && cur.row.title) || null).run();
-  return { ok: true };
+  return res[0].meta && res[0].meta.changes ? { ok: true } : { error: 'changed' }; // someone else took it a moment ago
 }
 
 // ---- routes ----------------------------------------------------------------------------------------
 async function hello(request, env, now, cors) {
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  if (await limited(env, 'hello:' + ip, now)) return fail('slow down', 429, cors);
+  if (!(await allowed(env, 'HELLO_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
   const b = await body(request);
   if (!b) return fail('bad body', 400, cors);
-  const id = randomHex(8), token = randomHex(32);
+  const id = randomHex(8), token = randomHex(32), pub = randomHex(6);
   const name = cleanName(b.name) || 'Runner ' + (1000 + Math.floor(Math.random() * 9000));
-  await env.DB.prepare('INSERT INTO players (id, token, name, pet, created, seen) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, await sha256(token), name, cleanPet(b.pet), now, now).run();
-  return json({ id, token, name }, 200, cors);
+  await env.DB.prepare('INSERT INTO players (id, pub, token, name, pet, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, pub, await sha256(token), name, cleanPet(b.pet), now, now).run();
+  return json({ id, token, pub, name }, 200, cors);
 }
 
 async function me(request, env, now, p, cors) {
   const b = await body(request);
   if (!b) return fail('bad body', 400, cors);
-  const name = b.name != null ? cleanName(b.name) : '';
+  const name = b.name != null ? cleanName(b.name) || p.name : p.name;
   const pet = b.pet != null ? cleanPet(b.pet) : p.pet;
-  const changes = (name && name !== p.name) || pet !== p.pet;
-  if (changes) {
-    if (await limited(env, 'write:' + p.id, now)) return fail('slow down', 429, cors);
-    await env.DB.batch([
-      env.DB.prepare('UPDATE players SET name = ?, pet = ?, seen = ? WHERE id = ?').bind(name || p.name, pet, now, p.id),
-      env.DB.prepare('UPDATE areas SET name = ?, pet = ? WHERE player = ?').bind(name || p.name, pet, p.id)
-    ]);
-  } else await env.DB.prepare('UPDATE players SET seen = ? WHERE id = ?').bind(now, p.id).run();
+  if (name !== p.name || pet !== p.pet) {
+    if (!(await allowed(env, 'WRITE_LIMIT', p.id))) return fail('slow down', 429, cors);
+    await env.DB.prepare('UPDATE players SET name = ?, pet = ?, seen = ? WHERE id = ?').bind(name, pet, now, p.id).run();
+  } else if (now - p.seen > SEEN_EVERY) {
+    await env.DB.prepare('UPDATE players SET seen = ? WHERE id = ?').bind(now, p.id).run();
+  }
   const since = Number.isSafeInteger(b.since) && b.since >= 0 ? b.since : 0;
-  const areas = (await env.DB.prepare('SELECT id, score, effort, at, since, region, country, title FROM areas WHERE player = ? LIMIT 500').bind(p.id).all()).results
-    .map(r => ({ id: r.id, score: r.score, effort: JSON.parse(r.effort), at: r.at, since: r.since, region: r.region, country: r.country, title: r.title }));
-  const lost = (await env.DB.prepare('SELECT n, area, winner_name, score, at, title FROM takes WHERE loser = ? AND n > ? ORDER BY n DESC LIMIT 20').bind(p.id, since).all()).results
+  const rows = (await env.DB.prepare('SELECT id, score, effort, at, since, region, country, title FROM areas WHERE player = ? LIMIT ?').bind(p.id, ME_AREAS + 1).all()).results;
+  const areas = rows.slice(0, ME_AREAS).map(r => ({ id: r.id, score: r.score, effort: JSON.parse(r.effort), at: r.at, region: r.region, country: r.country, title: r.title }));
+  // Oldest unread first; `last` is the newest one sent, so nothing between pages is skipped.
+  const lost = (await env.DB.prepare('SELECT n, area, winner_name, score, at, title FROM takes WHERE loser = ? AND n > ? ORDER BY n ASC LIMIT ?').bind(p.id, since, LOST_PAGE).all()).results
     .map(r => ({ n: r.n, area: r.area, by: r.winner_name, score: r.score, at: r.at, title: r.title }));
-  const last = (await env.DB.prepare('SELECT MAX(n) AS n FROM takes WHERE loser = ?').bind(p.id).first()).n || 0;
-  return json({ id: p.id, name: name || p.name, pet, imported: !!p.imported, areas, lost, last }, 200, cors);
+  const last = lost.length ? lost[lost.length - 1].n : since;
+  return json({ pub: p.pub, name, pet, areas, more: rows.length > ME_AREAS, lost, last, moreLost: lost.length === LOST_PAGE }, 200, cors);
 }
 
 async function areas(request, env, now, url, cors) {
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  if (await limited(env, 'read:' + ip, now)) return fail('slow down', 429, cors);
+  if (!(await allowed(env, 'READ_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
   const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').filter(id => AREA_ID.test(id)))].slice(0, MAX_IDS);
   const out = {};
   if (ids.length) {
-    const rows = (await env.DB.prepare(`SELECT * FROM areas WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results;
-    rows.forEach(r => { out[r.id] = publicLeader(r); });
+    const rows = (await env.DB.prepare(AREA_SELECT + ` WHERE a.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results;
+    rows.forEach(r => { out[r.id] = { pub: r.ppub, name: r.pname, pet: r.ppet, score: r.score, effort: JSON.parse(r.effort) }; });
   }
   return json({ areas: out }, 200, cors);
 }
 
 async function claim(request, env, now, p, cors) {
-  if (await limited(env, 'claim:' + p.id, now)) return fail('slow down', 429, cors);
+  if (!(await allowed(env, 'WRITE_LIMIT', p.id))) return fail('slow down', 429, cors);
   const b = await body(request);
   if (!b || typeof b.area !== 'string' || !AREA_ID.test(b.area) || typeof b.code !== 'string' || b.code.length > 400) return fail('bad body', 400, cors);
   const dec = Sync.decode(b.code);
   if (!dec.ok) return fail('code', 400, cors);
   const w = dec.workout;
   if (w.demo) return fail('demo', 400, cors);
+  // A full best-10-minute window, finished by now (allowing for clock drift).
+  if (!(w.sec >= MIN_SEC) || w.at + w.sec * 1000 > now + CLOCK_MS) return fail('short', 400, cors);
   const since = Number(b.since);
   // The challenge started at most a day and a few hours ago, and the workout began inside its window.
-  if (!isFinite(since) || since > now + FUTURE_MS || now - since > CHALLENGE_MS + LATE_SYNC_MS) return fail('late', 400, cors);
-  if (w.at < since - FUTURE_MS || w.at > since + CHALLENGE_MS || w.at > now + FUTURE_MS) return fail('window', 400, cors);
-  if (await env.DB.prepare('SELECT 1 FROM used WHERE workout = ?').bind(w.id).first()) return fail('used', 409, cors);
+  if (!isFinite(since) || since > now + CLOCK_MS || now - since > CHALLENGE_MS + LATE_SYNC_MS) return fail('late', 400, cors);
+  if (w.at < since - CLOCK_MS || w.at > since + CHALLENGE_MS) return fail('window', 400, cors);
   const pos = b.at && isFinite(b.at.lat) && isFinite(b.at.lng) && Math.abs(b.at.lat) <= 90 && Math.abs(b.at.lng) <= 180 ? { lat: +b.at.lat, lng: +b.at.lng } : null;
   const cur = await currentOf(env, b.area, pos);
   if (!cur) return fail('no leader', 404, cors);
+  const mine = Leaders.bestWindow(w.effortByMin);
+  // Already used: the same win sent again (its answer got lost) is answered as a win; anything else is refused.
+  const used = await env.DB.prepare('SELECT player, area FROM used WHERE workout = ?').bind(w.id).first();
+  if (used) return used.player === p.id && used.area === b.area ? json({ won: true, repeat: true, record: cur.record, mine: { score: mine.score } }, 200, cors) : fail('used', 409, cors);
   if (cur.row && cur.row.player === p.id) return fail('mine', 409, cors);
   if (!(await unlocked(env, p.id, b.area))) return fail('locked', 403, cors);
-  const mine = Leaders.bestWindow(w.effortByMin);
-  const record = cur.row ? { score: cur.row.score, name: cur.row.name, pet: cur.row.pet, effort: JSON.parse(cur.row.effort) }
-    : { score: cur.score, name: cur.name, pet: cur.npc.pet, effort: Leaders.bestWindow(cur.npc.record.effortByMin).mins };
-  if (!Leaders.beatsRecord(mine.score, cur.score)) return json({ won: false, record, mine: { score: mine.score } }, 200, cors);
-  const r = await take(env, p, b.area, cur, mine, { time: w.at, pos }, now, cleanTitle(b.title), w.id);
+  if (!Leaders.beatsRecord(mine.score, cur.score)) return json({ won: false, record: cur.record, mine: { score: mine.score } }, 200, cors);
+  const r = await take(env, p, b.area, cur, mine, w, now, cleanTitle(b.title));
   if (r.error) return fail(r.error, 409, cors);
-  return json({ won: true, record, mine: { score: mine.score } }, 200, cors);
+  return json({ won: true, record: cur.record, mine: { score: mine.score } }, 200, cors);
 }
 
-// Areas won on this phone before it went online: uploaded once. Each is kept only if nobody real holds
-// it yet and its record beats the generated leader (the server can't see the original workout).
-async function importAreas(request, env, now, p, cors) {
-  if (p.imported) return json({ kept: [] }, 200, cors);
-  const b = await body(request);
-  if (!b || !Array.isArray(b.areas)) return fail('bad body', 400, cors);
-  await env.DB.prepare('UPDATE players SET imported = 1 WHERE id = ?').bind(p.id).run();
-  const kept = [];
-  // Stations first, then regions, then countries, so the unlock counts see the areas below.
-  const order = id => REGION_ID.test(id) ? 1 : COUNTRY_ID.test(id) ? 2 : 0;
-  const list = b.areas.filter(a => a && typeof a.id === 'string' && AREA_ID.test(a.id)).slice(0, IMPORT_MAX).sort((x, y) => order(x.id) - order(y.id));
-  for (const a of list) {
-    const pos = a.at && isFinite(a.at.lat) && isFinite(a.at.lng) ? { lat: +a.at.lat, lng: +a.at.lng } : null;
-    const cur = await currentOf(env, a.id, pos);
-    if (!cur || cur.row || !(await unlocked(env, p.id, a.id))) continue;
-    const mine = Leaders.bestWindow(cleanEffort(a.effort));
-    const time = Number.isSafeInteger(a.time) && a.time <= now ? a.time : now;
-    if (!Leaders.beatsRecord(mine.score, cur.score)) continue;
-    const r = await take(env, p, a.id, cur, mine, { time, pos }, now, cleanTitle(a.title), null);
-    if (r.ok) kept.push(a.id);
-  }
-  return json({ kept }, 200, cors);
-}
-
+let topMemo = { at: 0, list: null };
 async function top(request, env, now, cors) {
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  if (await limited(env, 'read:' + ip, now)) return fail('slow down', 429, cors);
-  const rows = (await env.DB.prepare('SELECT player, MAX(name) AS name, MAX(pet) AS pet, COUNT(*) AS areas FROM areas GROUP BY player ORDER BY areas DESC, MIN(since) ASC LIMIT ?').bind(TOP_N).all()).results;
-  return json({ top: rows.map(r => ({ player: r.player, name: r.name, pet: r.pet, areas: r.areas })) }, 200, cors);
+  if (!(await allowed(env, 'READ_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
+  if (!topMemo.list || now - topMemo.at > TOP_CACHE_MS || env.NO_CACHE) {
+    const rows = (await env.DB.prepare('SELECT p.pub AS pub, p.name AS name, p.pet AS pet, COUNT(*) AS n, MIN(a.since) AS first FROM areas a JOIN players p ON p.id = a.player GROUP BY a.player ORDER BY n DESC, first ASC LIMIT ?').bind(TOP_N).all()).results;
+    topMemo = { at: now, list: rows.map(r => ({ pub: r.pub, name: r.name, pet: r.pet, areas: r.n })) };
+  }
+  return json({ top: topMemo.list }, 200, cors, { 'Cache-Control': 'public, max-age=300' });
 }
 
 export async function handle(request, env, now) {
@@ -258,12 +256,10 @@ export async function handle(request, env, now) {
     if (path === '/api/areas' && request.method === 'GET') return await areas(request, env, now, url, cors);
     if (path === '/api/top' && request.method === 'GET') return await top(request, env, now, cors);
     if (path === '/api/hello' && request.method === 'POST') return await hello(request, env, now, cors);
-    if (request.method === 'POST' && ['/api/me', '/api/claim', '/api/import'].includes(path)) {
+    if (request.method === 'POST' && (path === '/api/me' || path === '/api/claim')) {
       const p = await auth(request, env);
       if (!p) return fail('auth', 401, cors);
-      if (path === '/api/me') return await me(request, env, now, p, cors);
-      if (path === '/api/claim') return await claim(request, env, now, p, cors);
-      return await importAreas(request, env, now, p, cors);
+      return path === '/api/me' ? await me(request, env, now, p, cors) : await claim(request, env, now, p, cors);
     }
     if (path === '' || path === '/api') return json({ ok: true, game: 'FitMon' }, 200, cors);
     return fail('not found', 404, cors);
@@ -272,4 +268,16 @@ export async function handle(request, env, now) {
   }
 }
 
-export default { fetch: (request, env) => handle(request, env) };
+// Daily clean-up: workouts too old to claim with, and old take notices.
+export async function cleanup(env, now) {
+  now = now || Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM used WHERE at < ?').bind(now - KEEP_USED_MS),
+    env.DB.prepare('DELETE FROM takes WHERE at < ?').bind(now - KEEP_TAKES_MS)
+  ]);
+}
+
+export default {
+  fetch: (request, env) => handle(request, env),
+  scheduled: (event, env, ctx) => ctx.waitUntil(cleanup(env))
+};
