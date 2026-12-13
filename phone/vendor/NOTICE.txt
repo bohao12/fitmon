@@ -1,0 +1,2 @@
+Leaflet 1.9.4 (leaflet.min.js, leaflet.min.css): BSD-2-Clause, https://leafletjs.com
+Fonts (fonts/): M PLUS Rounded 1c and Nunito, SIL Open Font License 1.1, Latin subsets from Google Fonts.

@@ -193,6 +193,9 @@
       var dy = lat - c[6], dx = (lng - c[7]) * Math.cos(c[6] * Math.PI / 180);
       dir = Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? 'N' : 'S') : (dx > 0 ? 'E' : 'W');
     }
+    return regionOf(c, dir);
+  }
+  function regionOf(c, dir) {
     return {
       id: 'R_' + c[0] + '_' + dir, city: c[0], dir: dir, country: 'C_' + c[3],
       name: c[1] + ' ' + DIRS[dir][0], zh: c[2] + DIRS[dir][1],
@@ -215,6 +218,31 @@
   function bigLeaders(lat, lng) {
     var reg = regionAt(lat, lng);
     return reg ? [regionLeader(reg), countryLeader(reg)] : [];
+  }
+
+  // Any area's first (generated) leader from its id alone, as the server needs it. OSM stations aren't in
+  // the built-in list, so their position comes from `at` ({ lat, lng }). Null for an empty grid cell.
+  function leaderById(id, at) {
+    var m;
+    if (typeof id !== 'string') return null;
+    if ((m = /^L(-?\d+)_(-?\d+)$/.exec(id))) return leaderInCell(+m[1], +m[2]);
+    if ((m = /^S_(.+)$/.exec(id))) {
+      var code = m[1], row = allStations().filter(function (r) { return r[0].split('/')[0] === code; })[0];
+      if (!row) {
+        if (!/^[nwr]\d{1,12}$/.test(code) || !at || !isFinite(at.lat) || !isFinite(at.lng)) return null;
+        row = [code, '', '', +at.lat, +at.lng];
+      }
+      return leaderAtStation(row);
+    }
+    if ((m = /^R_([A-Z]{2,3})_([CNESW])$/.exec(id))) {
+      var city = CITIES.filter(function (c) { return c[0] === m[1]; })[0];
+      return city ? regionLeader(regionOf(city, m[2])) : null;
+    }
+    if ((m = /^C_([A-Z]{2})$/.exec(id))) {
+      var first = CITIES.filter(function (c) { return c[3] === m[1]; })[0];
+      return first ? countryLeader(regionOf(first, 'C')) : null;
+    }
+    return null;
   }
 
   // Stations found at run time (from OpenStreetMap). Rows: [code, English name, Chinese name, lat, lng].
@@ -359,7 +387,7 @@
     CELL: CELL, RANGE_M: RANGE_M, TIERS: TIERS, WINDOW_MIN: WINDOW_MIN, EFFORT_PER_MIN: EFFORT_PER_MIN, CHALLENGE_HOURS: CHALLENGE_HOURS,
     leadersNear: leadersNear, leaderInCell: leaderInCell, leaderAtStation: leaderAtStation, areaAt: areaAt, inSingapore: inSingapore,
     STATIONS: STATIONS, CITIES: CITIES, DIRS: DIRS, REGION_TIER: REGION_TIER, COUNTRY_TIER: COUNTRY_TIER,
-    regionAt: regionAt, bigLeaders: bigLeaders, regionLeader: regionLeader, countryLeader: countryLeader,
+    regionAt: regionAt, bigLeaders: bigLeaders, leaderById: leaderById, regionLeader: regionLeader, countryLeader: countryLeader,
     addStations: addStations, allStations: allStations,
     distanceM: distanceM, canChallenge: canChallenge, dayKey: dayKey,
     bestWindow: bestWindow, duel: duel, beatsRecord: beatsRecord, PERFECT: PERFECT,

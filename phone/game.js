@@ -122,6 +122,7 @@
         reward: int(c.reward, 0, 1000, 0), since: since, record: cleanRecord(c.record && typeof c.record === 'object' ? c.record : {})
       };
       placeOf(c, s.challenge);
+      posOf(c, s.challenge);
       if (c.practice === true) s.challenge.practice = true;
     }
     // Older saves kept plain id strings with no start time: those move to seenOld and stay for good.
@@ -152,6 +153,12 @@
   function placeOf(src, out) {
     if (src && REGION_ID.test(src.region)) out.region = src.region;
     if (src && COUNTRY_ID.test(src.country)) out.country = src.country;
+    return out;
+  }
+  // Where an area is and what it's called, for the online server (OSM stations are only known by position).
+  function posOf(src, out) {
+    if (src && isFinite(src.lat) && isFinite(src.lng) && Math.abs(src.lat) <= 90 && Math.abs(src.lng) <= 180) { out.lat = +src.lat; out.lng = +src.lng; }
+    if (src && typeof src.title === 'string') out.title = src.title.replace(/[<>&"'`]/g, '').slice(0, 48);
     return out;
   }
   function cleanEffort(arr) {
@@ -389,6 +396,38 @@
     return Object.assign({}, L, { mine: true, name: 'You', pet: S.partner, record: { effortByMin: a.effortByMin, score: a.score } });
   }
 
+  // Online: the server says which areas you lead. Areas with a win still being sent (keep) stay.
+  // Returns the ids you no longer lead.
+  function syncAreas(S, list, keep) {
+    var next = {};
+    (Array.isArray(list) ? list : []).slice(0, AREAS_MAX).forEach(function (a) {
+      if (a && AREA_ID.test(a.id)) next[a.id] = placeOf(a, cleanRecord({ at: a.at, effortByMin: a.effort, from: S.areas[a.id] ? S.areas[a.id].from : '' }));
+    });
+    (keep || []).forEach(function (id) { if (S.areas[id] && !next[id]) next[id] = S.areas[id]; });
+    var gone = Object.keys(S.areas).filter(function (id) { return !next[id]; });
+    S.areas = next;
+    return gone;
+  }
+  // Online: the challenged area got a new leader while you were on your way: their record is the one to beat.
+  function updateChallenge(S, row) {
+    var c = S.challenge;
+    if (!c || !row || !Array.isArray(row.effort) || typeof row.name !== 'string') return false;
+    var rec = cleanRecord({ effortByMin: row.effort });
+    if (rec.score <= c.record.score && c.name === row.name) return false;
+    c.record = rec;
+    c.name = row.name.slice(0, 40);
+    if (look(row.pet)) c.pet = row.pet;
+    return true;
+  }
+  // A win the server didn't accept (someone set a higher record first): the area isn't yours.
+  // The energy stays: the workout was real.
+  function dropArea(S, id) {
+    if (!S.areas[id]) return false;
+    delete S.areas[id];
+    if (S.leaders.wins > 0) { S.leaders.wins--; S.leaders.losses++; }
+    return true;
+  }
+
   // A region leader needs REGION_TIER.need station areas led in that region; a country leader needs
   // COUNTRY_TIER.need regions led in that country. Null for station and grid leaders (always open).
   function unlockOf(S, L) {
@@ -412,6 +451,7 @@
       id: L.id, name: L.name, pet: L.pet, tier: L.tier, reward: L.reward,
       since: opts.now || Date.now(), record: cleanRecord(L.record || {})
     });
+    posOf(L, S.challenge);
     // Started from the sample area or "pretend I'm there": the duel is practice (no reward, no area).
     if (opts.practice) S.challenge.practice = true;
     return { ok: true, challenge: S.challenge };
@@ -509,7 +549,7 @@
     addWorkout: addWorkout, sampleWorkout: sampleWorkout, weekDays: weekDays, weekKey: weekKey,
     botSpec: botSpec, botUnlocked: botUnlocked, startBotFight: startBotFight, finishBotFight: finishBotFight, abandonedFight: abandonedFight,
     fightBot: fightBot, winChance: winChance,
-    areaLeader: areaLeader, unlockOf: unlockOf, startChallenge: startChallenge, challengeOpen: challengeOpen, challengeStale: challengeStale, cancelChallenge: cancelChallenge
+    areaLeader: areaLeader, syncAreas: syncAreas, dropArea: dropArea, updateChallenge: updateChallenge, unlockOf: unlockOf, startChallenge: startChallenge, challengeOpen: challengeOpen, challengeStale: challengeStale, cancelChallenge: cancelChallenge
   };
   if (node) module.exports = api;
   else root.PulseGame = api;

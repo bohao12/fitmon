@@ -5,3 +5,5 @@ watch/build/
 .history/
 *.log
 .env
+.wrangler/
+.temp_api/

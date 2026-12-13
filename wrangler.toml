@@ -1,0 +1,15 @@
+# FitMon multiplayer API: a Cloudflare Worker with a D1 database (free tier).
+# First time: npx wrangler login, npm run db:create (paste the id below), npm run db:init, npm run deploy:api
+name = "fitmon-api"
+main = "server/api.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# Pages that may call the API (the phone app's address). localhost is always allowed for testing.
+ALLOWED_ORIGINS = "https://bohao12.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fitmon"
+database_id = "REPLACE_WITH_DATABASE_ID"

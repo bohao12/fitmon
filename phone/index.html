@@ -4,10 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FitMon 燃燃兽</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/leaflet.min.css">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 /* A bright, playful sports-day game. Mint field, coral track, pink actions, sun-yellow energy, violet shards.
    M PLUS Rounded 1c for display, Nunito for text. One phone column, scene on top, cards below, tab bar pinned. */
@@ -276,6 +274,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;line-height:1.35;padding:8px 16px;border-radius:18px;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:92%;text-align:center;z-index:9}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){.capsule.shake,.arena.shake,.arena.shake-big,.fighter,.skillbtn.ready{animation:none!important}.fx{animation-duration:.01s!important}.glow,.capsule #lid,.bar i,.hp .bar i{transition:none}.pop,.banner{animation-duration:.01s}}
+.bot .real{font-style:normal;font-size:.7em;font-weight:800;color:#fff;background:var(--violet);border-radius:6px;padding:1px 5px;vertical-align:2px}
+.online{margin:6px 0 10px}.online .lost{color:var(--pink);font-weight:700}.online details.top summary{cursor:pointer;font-weight:800;margin:4px 0}.online ol{margin:4px 0 0 1.2em;padding:0}.online li{margin:2px 0}.online li.me{color:var(--ok);font-weight:800}
 </style>
 </head>
 <body>
@@ -358,6 +358,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
         <div class="map" id="map"></div>
         <p class="note" id="loc-note"></p>
         <p class="note" id="ld-legend"></p>
+        <div id="ld-online" class="online" hidden></div>
         <div class="locrow"><button class="btn small ghost" id="loc-btn">Use my location</button>
           <label class="here"><input type="checkbox" id="here"> Test: pretend I'm there</label></div>
         <div class="row2 tools cities"><button class="btn ghost small" data-city="1.3331,103.7423">Test: Jurong East</button><button class="btn ghost small" data-city="31.2304,121.4737">Test: Shanghai</button><button class="btn ghost small" data-city="39.9087,116.3975">Test: Beijing</button></div>
@@ -452,7 +453,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
     </div>
   </div>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="vendor/leaflet.min.js"></script>
 <script src="pet.js"></script>
 <script src="gacha.js"></script>
 <script src="battle.js"></script>
@@ -461,6 +462,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 <script src="leaders.js"></script>
 <script src="game.js"></script>
 <script src="sync.js"></script>
+<script src="config.js"></script>
+<script src="net.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>

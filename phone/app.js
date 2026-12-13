@@ -751,6 +751,12 @@
     play('g-home', 'run', 12, { onEnd: () => cheerThenIdle('g-home') });
     if (res.duel) pendingDuel = res.duel;
     showGain(res, opts.watch);
+    // Online: a win against an area leader is sent to the server, which has the final say.
+    const d = res.duel;
+    if (NET && d && d.won && !d.practice && opts.code && d.leader) {
+      const c = d.leader;
+      NET.claim({ area: c.id, code: opts.code, since: c.since, at: isFinite(c.lat) ? { lat: c.lat, lng: c.lng } : null, title: c.title || '' }).then(claimOutcomes);
+    }
     return res;
   }
   function syncWorkout(level) { return takeWorkout(G.sampleWorkout(Math.random, level, Date.now())); }
@@ -845,6 +851,7 @@
   const live = id => id === scan.session && !$('scan').hidden;
   function openScan() {
     if (!SY) return;
+    if (NET && S.challenge) NET.leaders([S.challenge.id], fresh);
     const id = ++scan.session;
     lastBad = { text: '', at: 0 };
     $('scan').hidden = false; setInert();
@@ -908,7 +915,7 @@
     }
     // The live camera sees a refused code several times a second: retry it every 3 s, not every frame.
     if (!photo && text === lastBad.text && Date.now() - lastBad.at < 3000) return false;
-    const res = takeWorkout(r.workout, { watch: true, quiet: true });
+    const res = takeWorkout(r.workout, { watch: true, quiet: true, code: SY.extract(text) });
     if (res.future || res.failed || res.tooOld || res.away) {
       lastBad = { text, at: Date.now() };
       scanMsg(res.future ? t('This workout is dated in the future. Check the time on your watch.')
@@ -954,7 +961,7 @@
   function linkedWorkout() {
     if (!SY || !/[#?&]w=/.test(location.href)) return;
     const r = SY.decode(location.href);
-    const res = r.ok ? takeWorkout(r.workout) : null;
+    const res = r.ok ? takeWorkout(r.workout, { code: SY.extract(location.href) }) : null;
     if (!r.ok) toast(t('That isn\'t a FitMon workout code.'));
     // Keep the link while the workout could still be added later: not saved, another tab playing, or the
     // watch clock ahead (it stops being "in the future" once the time comes).
@@ -1002,6 +1009,74 @@
     else if (b.dataset.sync) syncWorkout(+b.dataset.sync);
     else if (b.dataset.giveup) { if (commit(S => { G.cancelChallenge(S); return { ok: true }; }).ok) toast(t('Challenge cancelled')); render(); }
   });
+  // ---- online: real players lead areas (net.js; off when config.js sets no API) ----------------
+  const NET = window.PulseNet && window.PulseNet.on() ? window.PulseNet : null;
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"'`]/g, ch => '&#' + ch.charCodeAt(0) + ';');
+  const online = { at: 0, busy: false, lost: [], top: [], error: false };
+  // Fresh leader data arrived: update an open challenge's record, then redraw the list.
+  function fresh(real) {
+    const c = S.challenge, r = c && real[c.id];
+    if (r && r.player !== NET.myId()) commit(S => ({ ok: G.updateChallenge(S, r) }));
+    leaderRows();
+  }
+  // The server didn't accept a win (someone set a higher record first, or the code was refused).
+  function claimOutcomes(outs) {
+    let changed = false;
+    (outs || []).forEach(o => {
+      if (o.won || o.error === 'mine') return;
+      const id = o.claim.area, area = o.claim.title || id;
+      if (commit(S => ({ ok: G.dropArea(S, id) })).ok) changed = true;
+      toast(o.won === false && o.record ? t('{name} set a higher record ({s}) just before you, so {area} stays theirs.', { name: o.record.name, s: o.record.score, area })
+        : t('Your win at {area} couldn’t be confirmed online, so the area isn’t yours.', { area }));
+    });
+    if (changed) render();
+  }
+  // Send waiting wins, then ask which areas you lead and who took any from you.
+  function netSync(force) {
+    if (!NET || online.busy || document.hidden || (!force && Date.now() - online.at < 60000)) return;
+    online.busy = true;
+    let imported = false;
+    try { imported = localStorage.getItem('fitmon-imported') === '1'; } catch (e) { /* storage off */ }
+    const mine = imported ? [] : Object.keys(S.areas).map(id => ({ id, effort: S.areas[id].effortByMin, time: S.areas[id].at }));
+    NET.ensure(S.partner).then(() => NET.flush()).then(claimOutcomes)
+      .then(() => NET.sync({ pet: S.partner, areas: mine }))
+      .then(b => {
+        try { localStorage.setItem('fitmon-imported', '1'); } catch (e) { /* storage off */ }
+        commit(S => { G.syncAreas(S, b.areas, NET.waiting()); return { ok: true }; });
+        if (b.lost && b.lost.length) {
+          online.lost = b.lost.concat(online.lost).slice(0, 5);
+          const x = b.lost[0];
+          toast(t('{name} took {area} from you (record {s}). Win it back!', { name: x.by, area: x.title || x.area, s: x.score }));
+        }
+        online.error = false;
+        render();
+      })
+      .catch(() => { online.error = true; onlineCard(); })
+      .then(() => { online.busy = false; online.at = Date.now(); });
+  }
+  function onlineCard() {
+    const el = $('ld-online');
+    if (!el) return;
+    el.hidden = !NET;
+    if (!NET) return;
+    online.top = NET.top(list => { online.top = list; onlineCard(); });
+    const name = NET.name();
+    el.innerHTML = `<p class="note">${name ? t('Playing online as <b>{name}</b>.', { name: esc(name) }) : t('Joining online play…')} ` +
+      (name ? `<button class="btn ghost small" id="ld-rename">${t('Rename')}</button>` : '') +
+      (online.error ? ` <small>${t('Offline right now: wins are sent when you are back online.')}</small>` : '') + '</p>' +
+      online.lost.map(x => `<p class="note lost">${t('{name} took {area} from you (record {s}). Win it back!', { name: esc(x.by), area: esc(x.title || x.area), s: x.score })}</p>`).join('') +
+      (online.top.length ? `<details class="top"><summary>${t('Top area leaders')}</summary><ol>` +
+        online.top.map(p => `<li${p.player === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : '');
+  }
+  $('ld-online').addEventListener('click', e => {
+    if (!e.target.closest('#ld-rename')) return;
+    const v = prompt(t('Your name for other players (up to 16 letters):'), NET.name());
+    if (v == null || !v.trim()) return;
+    NET.rename(v).then(r => { toast(t('You are now {name}', { name: r.name })); leaderRows(); }).catch(() => toast(t('Couldn’t reach the FitMon server. Try again later.')));
+  });
+  window.addEventListener('online', () => netSync(true));
+  setInterval(() => netSync(), 5 * 60000);
+
   function leaderRows() {
     challengeCard();
     const here = map.pos || SAMPLE;
@@ -1009,6 +1084,14 @@
     // Above the stations: the region (city N/S/E/W/Central) and country leaders of where you are.
     // You are inside both, so distance doesn't matter; they open once you lead enough areas below.
     map.big = LD.bigLeaders(here.lat, here.lng).map(ld => G.areaLeader(S, Object.assign(ld, { distanceM: 0 })));
+    // Online: areas real players lead show them (and their record) instead of the generated leader.
+    if (NET) {
+      const real = NET.leaders(map.list.concat(map.big).map(ld => ld.id), fresh);
+      const me = NET.myId();
+      const withReal = ld => { const r = real[ld.id]; return !r || ld.mine || r.player === me ? ld : Object.assign({}, ld, { name: esc(r.name), pet: r.pet, record: { effortByMin: r.effort, score: r.score }, real: true }); };
+      map.list = map.list.map(withReal); map.big = map.big.map(withReal);
+    }
+    onlineCard();
     $('big-leaders').innerHTML = map.big.map(ld => {
       const u = G.unlockOf(S, ld), open = S.challenge && S.challenge.id === ld.id, ready = !u || u.have >= u.need;
       const title = ZH && ld.titleZh ? ld.titleZh : ld.title;
@@ -1022,7 +1105,7 @@
         : t('Lead {n} regions of {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have });
       const sub = ld.mine ? t('You lead {area} · your record {s}', { area: title, s: ld.record.score })
         : `${what} · ${title} · ${t('record <b>{s}</b> · +{r}', { s: ld.record.score, r: ld.reward })}${ready ? '' : '<br>' + need}`;
-      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
+      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
     }).join('');
     map.big.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('leaders').innerHTML = map.list.map(ld => {
@@ -1034,7 +1117,7 @@
       let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
       // Your own best 10 minutes next to their record, so you know which leaders you can already beat.
       if (!ld.mine && S.best.score) sub += ` · <span class="chance ${S.best.score > ld.record.score ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
-      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
+      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : ld.name}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
     }).join('');
     map.list.forEach(ld => still($('ldp-' + ld.id), ld.pet));
     $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
@@ -1233,7 +1316,7 @@
 
   // Coming back to the app: pick up what other tabs saved, and refresh day-based things (daily bonus,
   // streak, weekly goal, challenge countdown) that may have changed while it was in the background.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); render(); netSync(); } });
   setInterval(() => { if (!document.hidden && S.challenge) challengeCard(); }, 30000);
 
   // A workout link that waited while another tab was playing is added once you play here.
@@ -1252,6 +1335,7 @@
     render();
     idle('g-home'); idle('g-train');
     linkedWorkout();
+    netSync(true);
   }
   window.PulseApp = { get state() { return S; }, render, go };
   window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
