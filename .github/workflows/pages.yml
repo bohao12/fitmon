@@ -1,0 +1,32 @@
+# Publishes the phone app (phone/) to GitHub Pages: https://bohao12.github.io/fitmon/
+# Runs the tests first; tests are not published.
+name: Phone app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test phone/test/phone.test.js watch/test/rules.test.mjs server/test/api.test.mjs
+      - run: mkdir _site && cp -r phone/. _site/ && rm -rf _site/test
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
