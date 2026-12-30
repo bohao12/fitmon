@@ -165,6 +165,9 @@ app('region and country leaders show only where their stations do', async open =
   assert.equal(await page.eval(() => document.querySelectorAll('#big-leaders .bot').length), 0);
   for (let i = 1; i <= 4; i++) { await page.geo({ lat: 39.9087 + i * 0.0002, lng: 116.3975 }); await new Promise(r => setTimeout(r, 200)); }
   assert.equal(page.asked.filter(x => /overpass/.test(x)).length, 1);
+  // Elsewhere there is nothing to say about it.
+  await page.geo({ lat: 1.4300, lng: 103.7100 });
+  await page.waitFor(() => !/couldn’t be loaded/.test(document.querySelector('#loc-note').innerText));
 });
 
 app('an equal best is described in words, and every station leader has their own lines', async open => {
@@ -179,6 +182,60 @@ app('an equal best is described in words, and every station leader has their own
   await page.click('#g-ok');
   await page.waitFor(() => !document.querySelector('#arena').hidden);
   assert.ok((await page.text('#say')).includes(L.intro.slice(0, 12)), await page.text('#say') + ' / ' + L.intro);
+});
+
+app('every dialog title can be read in the dark', async open => {
+  const page = await open({ store: played() });
+  await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  const bare = await page.eval(() => [...document.querySelectorAll('.reveal .head')].filter(h => getComputedStyle(h).backgroundColor === 'rgba(0, 0, 0, 0)').map(h => h.textContent));
+  assert.deepEqual(bare, []); // the text is dark, so it needs its light strip
+});
+
+app('practice in the sample area says what it is, and gives way to the real challenge', async open => {
+  const L = Leaders.leadersNear(1.2966, 103.7764)[0];
+  const page = await open({ store: played(), geo: { lat: L.lat, lng: L.lng } });
+  await page.tab('battle');
+  const btn = `#leaders button[data-leader="${L.id}"]`;
+  assert.equal(await page.text(btn), 'Practice');
+  await page.click(btn);
+  assert.equal((await page.save()).challenge.practice, true);
+  assert.match(await page.text('#challenge'), /Practice/);
+  assert.doesNotMatch(await page.text('#challenge'), /you take the area|\+\d+ energy/);
+  assert.doesNotMatch(await page.text('#toast'), /Challenge on/);
+  await page.click('#loc-btn');
+  await page.waitFor(s => (document.querySelector(s) || {}).innerText === 'Challenge', 5000, btn);
+  await page.click(btn);
+  assert.ok(!(await page.save()).challenge.practice, 'one tap: practice is nothing to lose');
+  assert.match(await page.text('#challenge'), /you take the area/);
+});
+
+app('a challenge that runs out while you look at it frees its leader', async open => {
+  const L = station, challenge = { id: L.id, name: L.name, pet: L.pet, tier: L.tier, reward: L.reward, since: Date.now() - 3 * HOUR + 4000, record: { effortByMin: L.record.effortByMin }, lat: L.lat, lng: L.lng, title: L.title, region: L.region, country: L.country };
+  const page = await open({ store: played({ challenge }), geo: CLEMENTI, before: () => { const real = window.setInterval; window.setInterval = (fn, ms) => { if (ms === 30000) window.halfMinute = fn; return real(fn, ms); }; } });
+  await page.tab('battle');
+  await page.click('#loc-btn');
+  await page.waitFor(() => /Clementi/.test(document.querySelector('#loc-note').innerText));
+  const btn = `#leaders button[data-leader="${L.id}"]`;
+  assert.equal(await page.shown(btn), false);
+  await page.waitFor(() => { window.halfMinute(); return /time is up/.test(document.querySelector('#challenge').innerText); }, 8000);
+  assert.equal(await page.shown(btn), true);
+});
+
+app('a result settled elsewhere is not called saved', async open => {
+  const owned = Game.newSave().owned;
+  Object.values(owned).forEach(o => Object.assign(o, { sta: 60, pow: 60, spd: 60 }));
+  const page = await open({ store: played({ owned }) });
+  await page.tab('battle');
+  await page.click('button[data-fight="0"]');
+  await page.eval(() => { window.realSet = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'pulsepal-pet') throw new Error('full'); return window.realSet.call(this, k, v); }; });
+  await page.click('#a-skip');
+  await page.waitFor(() => document.querySelector('#a-again').innerText === 'Save result');
+  await page.eval(() => { // another tab opened meanwhile and counted the open fight as a loss
+    Storage.prototype.setItem = window.realSet;
+    const s = JSON.parse(localStorage.getItem('pulsepal-pet')); s.battle.active = null; s.battle.losses++; localStorage.setItem('pulsepal-pet', JSON.stringify(s));
+  });
+  await page.click('#a-again');
+  assert.match(await page.text('#toast'), /opened in another tab/);
 });
 
 // ---- online play ----
@@ -306,6 +363,35 @@ app('replacing an account the server forgot keeps the win that was still waiting
   await page.waitFor(() => !PulseNet.waiting().length && PulseNet.idle());
   assert.equal(count(page, 'SELECT COUNT(*) AS n FROM areas'), 1);
   assert.ok((await page.save()).areas[L.id]);
+});
+
+app('a win the server refuses is not celebrated in the duel', async open => {
+  const now = Date.now(), L = station;
+  const challenge = { id: L.id, name: L.name, pet: L.pet, tier: L.tier, reward: L.reward, since: now - 30 * MIN, record: { effortByMin: L.record.effortByMin }, lat: L.lat, lng: L.lng, title: L.title, region: L.region, country: L.country };
+  const page = await open({ store: played({ challenge }) });
+  await goOnline(page);
+  await page.waitFor(() => PulseNet.idle());
+  const db = page.api.env.DB.raw;
+  db.prepare("INSERT INTO players (id, pub, token, name, pet, created, seen) VALUES ('x', 'px', '', '#0.1.42', 'kumo', ?, ?)").run(now, now);
+  db.prepare("INSERT INTO areas (id, player, effort, score, at, since, rev) VALUES (?, 'x', '[5,5,5,5,5,5,5,5,5,4]', 49, ?, ?, 1)").run(L.id, now, now);
+  await page.goto(link(code({ ago: 20 * MIN, minutes: 15, zone: 4 })));
+  await page.waitFor(id => PulseNet.idle() && !PulseApp.state.areas[id], 5000, L.id);
+  await page.click('#g-ok');
+  await page.click('#a-skip');
+  assert.doesNotMatch(await page.text('#say'), /You lead this area/);
+  assert.match(await page.text('#say'), /Swift Otter 42 set a higher record/);
+});
+
+app('of many lost areas, the newest come first', async open => {
+  const page = await open({ store: played() });
+  await goOnline(page);
+  await page.waitFor(() => PulseNet.idle());
+  const db = page.api.env.DB.raw, me = db.prepare('SELECT id FROM players').get().id;
+  for (let i = 1; i <= 7; i++) db.prepare("INSERT INTO takes (area, loser, winner_name, score, at) VALUES (?, ?, '', ?, ?)").run(station.id, me, 30 + i, i);
+  await page.eval(() => { window.dispatchEvent(new Event('online')); });
+  await page.waitFor(() => document.querySelectorAll('#ld-online .lost').length === 5);
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll('#ld-online .lost')].map(x => +/record (\d+)/.exec(x.innerText)[1])), [37, 36, 35, 34, 33]);
+  assert.match(await page.text('#toast'), /record 37/);
 });
 
 app('losing an area names it, and the player list stays open while the page updates', async open => {

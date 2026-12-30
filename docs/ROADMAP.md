@@ -127,7 +127,8 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 
 - **Audit by GPT-6.3 Astra** (30 December 2026): accounts made by the version before 1.0 wait for a yes; Leave, sync and restore are tied to one account; a restore is all or nothing; waiting wins are in the backup; the offline copy checks every file's hash; wins, limits and deletion hold up against races; Continue on the watch never overwrites the paused workout, and failed checkpoints are retried and shown. Accepted: a clock jump adds at most 10 minutes of workout time, and a workout goes on counting under a notification.
 - **Second audit by Gemini Neon** (30 December 2026, the code rewritten after Astra): no blockers, 9 findings, all fixed with tests. Among them: ending a short workout could delete a paused one the watch couldn't read; replacing a forgotten account lost the win still waiting; a restore kept notices of the last account.
-- **Audit by Gemini Carbon** (30 December 2026, the game, screens and balance): no blockers, 10 findings, all fixed with tests. Among them: bigger energy and shard numbers spilled out of their pills in the header; Kueh and Yue couldn't fire their skill on time without Auto; an expired challenge blocked its leader for a day; region leaders showed where no station area could unlock them. The station server also gets a two-minute rest after a failure instead of a question at every GPS step.
+- **Audit by Gemini Carbon** (30 December 2026, the game, screens and balance): no blockers, 10 findings, all fixed, with tests except for wording and one layout size for wide bands. Among them: bigger energy and shard numbers spilled out of their pills in the header; Kueh and Yue couldn't fire their skill on time without Auto; an expired challenge blocked its leader for a day; region leaders showed where no station area could unlock them. The station server also gets a two-minute rest after a failure instead of a question at every GPS step.
+- **Third audit by Gemini Neon** (30 December 2026, thinking level xhigh, code and game): no blockers, 10 findings, all fixed, the ones that change behaviour with tests, except the message when a second tab is open while you scan. Among them: practice in the sample area promised energy and an area; a win the server refused was still celebrated in the duel; two dialog titles were dark on dark; a workout that was sent but never saved still asked to be saved on the watch. Left for later: turning location back on by itself, showing shields and stacks in fights.
 
 ### After 1.0: what the balance simulation says
 
@@ -146,7 +147,10 @@ Best next steps, cheapest first (none built yet):
 4. Your 10 minutes next to the leader's after a duel, minute by minute.
 5. Stamps for leading 3 and 5 stations on one metro line.
 6. Stations of the 23 Chinese cities built in, so they don't depend on a server that is slow from China.
-7. A shareable pet card, a target-zone buzz on the watch, a relay with three pets, a weekend boss everyone chips at.
+7. A list of the areas you lead, with how long you have held each.
+8. Progress towards the bonuses on the watch's workout page (minutes and effort still missing).
+9. Pets from the watch's capsules as your partner on the watch.
+10. A shareable pet card, a target-zone buzz on the watch, a relay with three pets, a weekend boss everyone chips at.
 
 ## Iteration 2: real sync
 

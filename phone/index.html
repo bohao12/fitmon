@@ -262,14 +262,14 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .gainx{color:var(--soft);font-weight:800}.gainx.x2{color:#e6a100}
 /* reveal */
 .reveal{width:min(340px,100%);background:var(--card);border-radius:26px;overflow:hidden;text-align:center;padding-bottom:16px;max-height:100%;overflow-y:auto}
-.reveal .head{padding:10px;font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;color:#2a1d2b}
+.reveal .head{padding:10px;background:var(--r2);font:800 15px "M PLUS Rounded 1c",Nunito,sans-serif;color:#2a1d2b}
 .reveal .girlbox{height:220px;position:relative;background:linear-gradient(var(--sky1),var(--sky2))}
 .reveal .girl{height:96%}
 .reveal h3{font:800 30px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;margin:12px 0 2px;letter-spacing:-.02em}
 .reveal p{margin:4px 16px;font-size:15px;color:var(--soft)}
 .reveal .row2{padding:0 16px}
 #reveal .reveal{padding-bottom:0}
-#reveal .row2{position:sticky;bottom:0;background:var(--card);padding-bottom:14px} /* in sight, however long the skills are */
+#reveal .row2{position:sticky;bottom:0;background:var(--card);padding-top:10px;padding-bottom:14px;border-top:1px solid var(--line)} /* in sight, however long the skills are */
 @media(max-height:700px){.reveal .girlbox{height:170px}#v-home:has(#start:not([hidden])) .scene{height:170px}}
 #gain .row2{grid-template-columns:1fr}
 #g-week{font-size:13px}
@@ -280,7 +280,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .grid10 .mini{aspect-ratio:1}
 .grid10 em{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);font:800 9px Nunito,sans-serif;font-style:normal;background:var(--pink);color:#2a1d2b;padding:0 5px;border-radius:99px;white-space:nowrap}
 .grid10 .nm{display:block;margin:0 0 8px;font:800 10px Nunito,sans-serif;text-align:center;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.grid10 em.up{background:var(--violet-ink);color:#fff}.grid10 em.sh{background:#6d6070}
+.grid10 em.up{background:var(--violet-ink);color:#fff}.grid10 em.sh{background:#6d6070;color:#fff}
 .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding:4px 6px 10px}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:52px;justify-content:center;font-size:12px;font-weight:800;color:var(--soft);border-radius:14px}
 .tabs svg{width:24px;height:24px;fill:currentColor}

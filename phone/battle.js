@@ -95,7 +95,7 @@
       third: { id: 'toastywall', name: 'Toasty Wall', desc: 'The first hit Loaf takes in each battle does no damage.', v: function () { return {}; } }
     },
     bao: {
-      passive: { id: 'deepbreath', name: 'Deep Breath', desc: 'Every third normal attack heals {a}% HP.', v: function () { return { a: 2 }; } },
+      passive: { id: 'deepbreath', name: 'Deep Breath', desc: 'Every third normal attack heals a little HP.', v: function () { return { a: 2 }; } },
       active: { id: 'steamblanket', name: 'Steam Blanket', desc: 'Deals 1.2× damage, then gains a steam shield. Can\'t be dodged.', v: function () { return { a: 10 }; } },
       third: { id: 'steamvent', name: 'Steam Vent', desc: 'When its steam shield breaks, it bursts for 0.8× damage on the attacker.', v: function () { return {}; } }
     },

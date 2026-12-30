@@ -654,6 +654,7 @@
   }
 
   function duelNote(d) {
+    if (d.refused) return d.refused; // the server's answer came before the duel was over
     if (d.practice) return d.leader && d.leader.practice ? t('Practice duel: you weren’t at the leader, so there is no reward.') : t('Practice duel with a test workout: no reward, and your challenge stays open.');
     return d.won ? t('You lead this area now! +{n} energy. Your workout is the record to beat.', { n: d.reward }) : t('Your best 10 minutes were not enough. Challenge again and push harder.');
   }
@@ -740,17 +741,22 @@
     const f = fight;
     if (!f || !f.unsaved) return true;
     const r = commit(S => G.finishBotFight(S, f.bot, f.battle.winner === 0, f.fid));
-    if (r.ok || r.reason === 'settled') { f.unsaved = false; return true; }
-    return false;
+    // Another tab was opened meanwhile and counted the open fight as a loss: nothing left to save here.
+    if (r.reason === 'settled' || r.away) { f.unsaved = false; return 'settled'; }
+    if (r.ok) f.unsaved = false;
+    return !!r.ok;
   }
   $('a-back').addEventListener('click', () => {
-    if (fight && fight.unsaved && !saveUnsaved()) toast(t('The result still couldn\'t be saved, so this fight will count as a loss.'));
+    const kept = saveUnsaved();
+    if (!kept) toast(t('The result still couldn\'t be saved, so this fight will count as a loss.'));
+    else if (kept === 'settled') toast(t('This fight ended when FitMon was opened in another tab.'));
     closeArena();
   });
   $('a-again').addEventListener('click', () => {
     if (!fight || !fight.live) return;
     if (fight.unsaved) {
-      if (saveUnsaved()) { $('a-again').textContent = t('Rematch'); toast(t('Result saved')); render(); }
+      const kept = saveUnsaved();
+      if (kept) { $('a-again').textContent = t('Rematch'); toast(kept === 'settled' ? t('This fight ended when FitMon was opened in another tab.') : t('Result saved')); render(); }
       return;
     }
     startFight(fight.what);
@@ -818,8 +824,8 @@
     if (b.daily) rows.push(`${t('Daily workout bonus')}<b>+${b.daily} ${bolt16}</b>`);
     if (b.pb) rows.push(b.pb.bonus ? `${t('New best 10 minutes: {s} (was {o})', { s: b.pb.score, o: b.pb.old })}<b>+${b.pb.bonus} ${bolt16}</b>` : `${t('Your best 10 minutes: {s}', { s: b.pb.score })}<b>${t('set')}</b>`);
     if (b.capsule) {
-      const c = b.capsule, nm = G.look(c.id).name;
-      rows.push(`${t('Watch capsule: {pet} {stars}', { pet: nm, stars: stars(c.rarity) })}<b class="tk">${c.isNew ? t('new pet!') : c.rankUp ? t('rank up') : '+' + c.shards + ' ' + GEM.replace('<svg', '<svg width="14" height="14" fill="#6446d4"')}</b>`);
+      const c = b.capsule, nm = G.look(c.id).name, got = '+' + c.shards + ' ' + GEM.replace('<svg', '<svg width="14" height="14" fill="#6446d4"');
+      rows.push(`${t('Watch capsule: {pet} {stars}', { pet: nm, stars: stars(c.rarity) })}<b class="tk">${c.isNew ? t('new pet!') : c.rankUp ? t('rank up') + ' · ' + got : got}</b>`);
     } else if (b.capsuleMissed) rows.push(`<small>${b.capsuleMissed === 'late' ? t('This workout\'s capsule was synced more than 2 days late, so it is empty.') : t('Today\'s capsule was already collected.')}</small>`);
     if (b.first) rows.push(`${t('First workout ever')}<b class="tk">${t('free summon!')}</b>`);
     if (b.week) rows.push(`${t('Weekly goal: {n} workout days', { n: G.WEEK_GOAL_DAYS })}<b class="tk">${t('free summon!')}</b>`);
@@ -954,7 +960,8 @@
     // The live camera sees a refused code several times a second: retry it every 3 s, not every frame.
     if (!photo && text === lastBad.text && Date.now() - lastBad.at < 3000) return false;
     const res = takeWorkout(r.workout, { watch: true, quiet: true, code: SY.extract(text) });
-    if (res.future || res.failed || res.tooOld || res.away) {
+    if (res.away) { scanMsg(t('FitMon is open in another tab')); return false; } // read again as soon as you play here
+    if (res.future || res.failed || res.tooOld) {
       lastBad = { text, at: Date.now() };
       scanMsg(res.future ? t('This workout is dated in the future. Check the time on your watch.')
         : res.tooOld ? t('This workout is older than the last 1,000 this phone remembers, so it can\'t be added.')
@@ -1113,11 +1120,12 @@
     const open = G.challengeOpen(S);
     const left = Math.max(0, c.since + LD.CHALLENGE_HOURS * 3600000 - Date.now());
     const h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000);
-    const best = LD.bestWindow(c.record.effortByMin);
+    const best = LD.bestWindow(c.record.effortByMin), about = t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) }) + ' ' + t('Push only as hard as feels safe for you.');
     el.hidden = false;
-    setHtml(el, `<h2>${t('Challenge: {name}', { name: esc(c.name) })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
-      (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
-        ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })} ${t('Push only as hard as feels safe for you.')}` +
+    setHtml(el, `<h2>${c.practice ? t('Practice: {name}', { name: esc(c.name) }) : t('Challenge: {name}', { name: esc(c.name) })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
+      (open && c.practice ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now and see if your best 10 minutes beat <b>{s}</b>. This is practice: it wins no extra energy and no area. For a real challenge, tap “Use my location” and go to a leader.', { s: best.score })} ${about}</p>`
+        : open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
+        ` ${about}` +
         (S.best.score ? ' ' + (LD.beatsRecord(S.best.score, best.score) ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : best.score >= LD.PERFECT ? t('Your best so far is {p}. Match {s} to win.', { p: S.best.score, s: best.score }) : S.best.score === best.score ? t('Your best so far ties this: go above {s} to win.', { s: best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
         : `<p class="note" style="margin-top:0">${t('No new workouts count now. A workout you started in time still counts when it syncs (within a day).')}</p>`) +
       `<div class="rec"><span>${t('Their best 10 min')}</span>${bars(best.mins)}<b>${best.score}</b></div>` +
@@ -1154,9 +1162,13 @@
     (outs || []).forEach(o => {
       if (o.won || o.error === 'mine') return;
       const id = o.claim.area, area = areaName(id);
-      if (commit(S => ({ ok: G.dropArea(S, id) })).ok) changed = true;
-      toast(o.won === false && o.record ? t('{name} set a higher record ({s}) just before you, so {area} stays theirs.', { name: o.record.name, s: o.record.score, area })
-        : t('Your win at {area} couldn’t be confirmed online, so the area isn’t yours.', { area }));
+      if (!commit(S => ({ ok: G.dropArea(S, id) })).ok) return; // told already, or not yours any more
+      changed = true;
+      const why = o.won === false && o.record ? t('{name} set a higher record ({s}) just before you, so {area} stays theirs.', { name: o.record.name, s: o.record.score, area })
+        : t('Your win at {area} couldn’t be confirmed online, so the area isn’t yours.', { area });
+      // Its duel hasn't been shown to the end: that says it, instead of "You lead this area now!".
+      const duel = [pendingDuel, fight && !fight.done && fight.duel].find(d => d && d.won && !d.practice && d.leader && d.leader.id === id);
+      if (duel) duel.refused = why; else toast(why);
     });
     if (changed) render();
   }
@@ -1171,7 +1183,7 @@
       .then(() => NET.sync({ pet: S.partner }))
       .then(b => {
         if (away) return; // the tab that plays now asks for itself
-        b.lost.forEach(x => { x.title = areaName(x.area); });
+        b.lost.reverse().forEach(x => { x.title = areaName(x.area); }); // newest first
         let gone = [];
         // Not saved: another tab plays now, or this phone is full. The news then comes again with the next answer.
         if (!commit(S => { gone = G.syncAreas(S, b.areas, NET.waiting().concat(b.more ? Object.keys(S.areas) : [])); return { ok: true }; }).ok) return;
@@ -1210,7 +1222,7 @@
     const listOpen = !!el.querySelector('details[open]');
     if (!setHtml(el, `<p class="note">${t('Playing online as <b>{name}</b>.', { name: esc(NET.name()) })}` +
       (online.error ? ` <small>${t('Offline right now: wins are sent when you are back online.')}</small>` : '') + '</p>' +
-      `<button class="btn ghost small" id="ld-name">${t('New name')}</button><button class="btn ghost small" id="ld-leave">${t('Leave online play')}</button>` +
+      `<div class="row2"><button class="btn ghost small" id="ld-name">${t('New name')}</button><button class="btn ghost small" id="ld-leave">${t('Leave online play')}</button></div>` +
       online.lost.map(x => `<p class="note lost">${t('{name} took {area} from you (record {s}). Win it back!', { name: esc(x.by), area: esc(x.title), s: x.score })}</p>`).join('') +
       (online.top.length ? `<details class="top"><summary>${t('Top area leaders')}</summary><ol>` +
         online.top.map(p => `<li${p.pub && p.pub === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : ''))) return;
@@ -1255,13 +1267,13 @@
     onlineCard();
     const portrait = ld => still($('ldp-' + ld.id), ld.pet);
     setRows($('big-leaders'), map.big, ld => {
-      const u = G.unlockOf(S, ld), open = S.challenge && S.challenge.id === ld.id && G.challengeOpen(S), ready = !u || u.have >= u.need;
+      const u = G.unlockOf(S, ld), open = waiting(ld), ready = !u || u.have >= u.need;
       const title = ZH && ld.titleZh ? ld.titleZh : ld.title;
       const what = ld.level === 'region' ? t('Region leader') : t('Country leader');
       let btn;
       if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
       else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
-      else if (ready) btn = `<button class="btn small" data-leader="${ld.id}">${t('Challenge')}</button>`;
+      else if (ready) btn = `<button class="btn small" data-leader="${ld.id}">${goText()}</button>`;
       else btn = `<span class="yours lock">${u.have}/${u.need}</span>`;
       const need = ld.level === 'region' ? t('Lead {n} station areas in {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have })
         : t('Lead {n} regions of {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have });
@@ -1270,11 +1282,11 @@
       return { cls: 'bot big ' + ld.level + (ld.mine ? ' mine' : ''), html: `<div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}` };
     }, portrait);
     setRows($('leaders'), map.list, ld => {
-      const near = canGo(ld), open = S.challenge && S.challenge.id === ld.id && G.challengeOpen(S);
+      const near = canGo(ld), open = waiting(ld);
       let btn;
       if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
       else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
-      else btn = `<button class="btn small${near ? '' : ' ghost'}" data-leader="${ld.id}">${near ? t('Challenge') : t('Go there')}</button>`;
+      else btn = `<button class="btn small${near ? '' : ' ghost'}" data-leader="${ld.id}">${near ? goText() : t('Go there')}</button>`;
       let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: `<span id="ldd-${ld.id}"></span>`, s: ld.record.score, r: ld.reward });
       // Your own best 10 minutes next to their record, so you know which leaders you can already beat.
       if (!ld.mine && S.best.score) sub += ` · <span class="chance ${LD.beatsRecord(S.best.score, ld.record.score) ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
@@ -1287,7 +1299,7 @@
     const reg = area && area.region ? (ZH ? area.region.zh : area.region.name) : '';
     const where = area ? (area.codes.length ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) : t('You are in the {name} area.', { name: area.name })) + (reg ? ' ' + t('Region: {r}.', { r: reg }) : '') + ' ' : '';
     $('loc-note').textContent = where + (map.lost ? t('No GPS signal right now: this is your last known place.') + ' ' : '') +
-      (map.noStations && city.length && !stations ? t('The metro stations here couldn’t be loaded. Until they are, areas are 1 km squares.') + ' ' : '') + (map.sample
+      (noStations[stationTile(here.lat, here.lng)] && city.length && !stations && !LD.inSingapore(here.lat, here.lng) ? t('The metro stations here couldn’t be loaded. Until they are, areas are 1 km squares.') + ' ' : '') + (map.sample
       ? t('Sample area: challenges here are practice only. Tap “Use my location” to see the real leaders near you.')
       : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M }));
     $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') + (map.big.length ? t('Lead 3 stations in a region to challenge its leader, and 2 regions to challenge the country leader. ') : '') +
@@ -1322,17 +1334,21 @@
   // In range, or testing: "pretend I'm there", or the sample area shown before location is shared
   // (so the challenge can be tried without travelling; real leaders still need you to be there).
   function canGo(ld) { return LD.canChallenge(ld) || map.pretend || map.sample; }
+  const practising = () => !!(map.sample || map.pretend);
+  const goText = () => practising() ? t('Practice') : t('Challenge');
+  // Is this leader's challenge open? A practice one doesn't stand in the way of the real one.
+  function waiting(ld) { const c = S.challenge; return !!c && c.id === ld.id && G.challengeOpen(S) && (!c.practice || practising()); }
   let confirmLeader = { id: '', at: 0 };
   function tapLeader(ld) {
     if (ld.mine) { toast(t('You lead this area. Others must beat your record {s}', { s: ld.record.score })); return; }
     const same = !!S.challenge && S.challenge.id === ld.id;
-    if (same && G.challengeOpen(S)) { toast(t('Do a workout now to settle the challenge')); return; }
+    if (waiting(ld)) { toast(t('Do a workout now to settle the challenge')); return; }
     if (!canGo(ld)) {
       if (map.leaflet) map.leaflet.setView([ld.lat, ld.lng], 16);
       toast(t('{name} is {d} away. Go there to challenge!', { name: ld.name, d: fmtDist(ld.distanceM) }));
       return;
     }
-    const replacing = !!S.challenge;
+    const replacing = !!S.challenge && !S.challenge.practice; // practice is nothing to lose
     // Switching drops the open challenge, so it takes a second tap within a few seconds.
     if (replacing && !(confirmLeader.id === ld.id && Date.now() - confirmLeader.at < 5000)) {
       confirmLeader = { id: ld.id, at: Date.now() };
@@ -1340,7 +1356,7 @@
       return;
     }
     confirmLeader = { id: '', at: 0 };
-    const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample, practice: map.sample || map.pretend || !LD.canChallenge(ld) }));
+    const r = commit(S => G.startChallenge(S, ld, { here: practising(), practice: practising() }));
     if (!r.ok) {
       if (r.failed || r.away) return;
       if (r.reason === 'locked') toast(t('Not yet: lead {need} areas below it first ({have}/{need}).', { need: r.need, have: r.have }));
@@ -1349,7 +1365,7 @@
     }
     render();
     $('main').scrollTop = 0;
-    toast(replacing ? t('New challenge: {name} (the old one is dropped)', { name: ld.name }) : t('Challenge on! Start a workout within {h} h and beat {s}', { s: ld.record.score, h: LD.CHALLENGE_HOURS }));
+    toast(practising() ? t('Practice started: beat {s}. It wins no extra energy and no area.', { s: ld.record.score }) : replacing ? t('New challenge: {name} (the old one is dropped)', { name: ld.name }) : t('Challenge on! Start a workout within {h} h and beat {s}', { s: ld.record.score, h: LD.CHALLENGE_HOURS }));
   }
   $('leaders').addEventListener('click', e => {
     const b = e.target.closest('button[data-leader]');
@@ -1366,7 +1382,7 @@
   // Singapore's stations ship with the app. Elsewhere the phone asks the Overpass API once per ~10 km
   // tile for the metro/light-rail stations within 8 km and keeps them for 30 days. No metro nearby (or
   // no network): the 1 km grid areas are used. Only the tile's centre is sent, never your exact spot.
-  const ST_KEY = 'pulsepal-stations-', ST_DAYS = 30, stLoading = {};
+  const ST_KEY = 'pulsepal-stations-', ST_DAYS = 30, stLoading = {}, noStations = {}; // noStations: tiles that couldn't be asked
   function stationTile(lat, lng) { return (Math.round(lat * 10) / 10).toFixed(1) + '_' + (Math.round(lng * 10) / 10).toFixed(1); }
   // OpenStreetMap names are shown inside HTML, so only plain text gets through (cached rows too).
   const cleanName = v => typeof v === 'string' ? v.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
@@ -1410,11 +1426,13 @@
       .then(data => {
         const rows = osmRows(data);
         try { localStorage.setItem(ST_KEY + tile, JSON.stringify({ at: Date.now(), rows })); } catch (e) { /* not kept */ }
-        map.noStations = false;
+        const failed = noStations[tile];
+        delete noStations[tile];
         useStations(rows);
+        if (failed) leaderRows(); // the note goes, even if there is no station here
       })
       .catch(() => { // try again when the position moves, but give a busy server a rest first
-        map.noStations = true; leaderRows();
+        noStations[tile] = true; leaderRows();
         setTimeout(() => { stLoading[tile] = false; }, 2 * 60000);
       });
   }
@@ -1495,7 +1513,7 @@
   // Coming back to the app: pick up what other tabs saved, and refresh day-based things (daily bonus,
   // streak, weekly goal, challenge countdown) that may have changed while it was in the background.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); render(); netSync(); } });
-  setInterval(() => { if (!document.hidden && S.challenge) challengeCard(); }, 30000);
+  setInterval(() => { if (!document.hidden && S.challenge) leaderRows(); }, 30000);
 
   // A workout link that waited while another tab was playing is added once you play here.
   $('away-btn').addEventListener('click', () => { claimTab(); linkedWorkout(); netSync(); });

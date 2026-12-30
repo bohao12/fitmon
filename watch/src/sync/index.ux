@@ -112,7 +112,7 @@ export default {
     const more = n > 0 && !(before && this.k === 't-') ? tr(this, 'sync.left', '{n} to send').replace('{n}', n) + gap : ''
     const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
     this.info = more + (before ? tr(this, 'sync.again', 'Sent before') + gap : '') + what
-    this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : before ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
+    this.btnText = this.list.length > 1 ? (before ? tr(this, 'sync.next', 'Next') : tr(this, 'sync.sent', 'Scanned')) + ' ›' : before ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
     // No code on screen (old watch system): there is nothing to scan, so the button only goes back.
     if (!this.canQr) this.btnText = tr(this, 'sync.back', 'Back')
   },

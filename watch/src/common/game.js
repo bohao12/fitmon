@@ -53,8 +53,10 @@ function queued(fn) {
   return job
 }
 
-export function loadState() {
-  return queued(() => getJson('state')).then(r => normalizeState(r.value))
+export function loadState() { return readState().then(r => r.state) }
+// The same, and whether it could be read at all: { ok, state }.
+export function readState() {
+  return queued(() => getJson('state')).then(r => ({ ok: r.ok, state: normalizeState(r.value) }))
 }
 
 // Write these workouts, and any earlier ones that couldn't be saved (oldest first), into the saved state.

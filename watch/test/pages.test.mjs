@@ -551,5 +551,55 @@ test('sending an old workout again next to a waiting one still fits two lines on
   await w.swipeBack()
   await w.tap('send')
   assert.match(w.vm().info, /Sent before/)
+  assert.equal(w.vm().btnText, 'Next ›') // it was scanned already
   assert.ok(w.vm().info.split('\n').length <= 2, w.vm().info)
+})
+
+test('a workout that could not be saved, but was sent, is done with on the summary', async () => {
+  const w = createWatch({ store: AGED })
+  await startWorkout(w)
+  await w.run(610, ZONE3)
+  w.failWrites = 'state'
+  await finishWorkout(w)
+  assert.equal(w.vm().title, 'Not saved yet')
+  await w.tap('openCapsule')
+  w.vm().open()
+  await w.run(2)
+  await w.tap('send')
+  await w.tap('sent')
+  assert.equal(w.page(), 'summary')
+  assert.equal(w.vm().note, 'Sent to your phone')
+  assert.equal(w.vm().doneText, 'Done')
+  assert.equal(w.vm().capsuleOn, false)
+})
+
+test('an opened capsule stays open when the workout is saved afterwards', async () => {
+  const w = createWatch({ store: AGED })
+  await startWorkout(w)
+  await w.run(610, ZONE3)
+  w.failWrites = 'state'
+  await finishWorkout(w)
+  await w.tap('openCapsule')
+  w.vm().open()
+  await w.run(2)
+  await w.tap('done')
+  assert.equal(w.vm().doneText, 'Save again')
+  w.failWrites = false
+  await w.tap('left')
+  assert.equal(w.saved().workouts.length, 1)
+  assert.equal(w.vm().doneText, 'Done')
+  assert.equal(w.vm().capsuleOn, false)
+  assert.match(w.vm().note, /energy to send/)
+})
+
+test('a summary that cannot read the storage claims nothing', async () => {
+  const w = createWatch({ store: AGED })
+  await startWorkout(w)
+  await w.run(610, ZONE3)
+  await finishWorkout(w)
+  await w.tap('send')
+  w.failReads = true
+  await w.swipeBack()
+  assert.notEqual(w.vm().note, 'Sent to your phone')
+  assert.equal(w.vm().capsuleOn, true)
 })

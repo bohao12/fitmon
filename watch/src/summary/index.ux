@@ -23,7 +23,7 @@
 
 <script>
 import router from '@system.router'
-import { FRAME_COUNT, loadState, openedCapsule, saveWorkout, unsavedWorkouts, whole } from '../common/game.js'
+import { FRAME_COUNT, openedCapsule, readState, saveWorkout, unsavedWorkouts, whole } from '../common/game.js'
 import { fit, buzz } from '../common/device.js'
 import { tr } from '../common/text.js'
 
@@ -89,16 +89,7 @@ export default {
     else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy to send')}`
   },
   onShow() {
-    // Back from the capsule or the code: what it asked for may be done now.
-    if (this.id && Number(this.saved) === 1) {
-      loadState().then(state => {
-        const own = state.workouts.filter(x => x.id === this.id)[0]
-        this.unsynced = whole(state.unsynced)
-        this.sent = !!own && !!own.synced
-        if (this.sent || openedCapsule() === this.id) this.capsuleOn = false
-        this.showNote()
-      })
-    }
+    this.refresh() // back from the capsule or the code: what it asked for may be done now
     // Cheer, pause a moment, cheer again.
     this.stopAnim()
     if (this.why) { this.frame = '/common/pet/idle0.png'; return }
@@ -121,11 +112,26 @@ export default {
   done() {
     router.back()
   },
+  // Is this workout saved by now, sent, its capsule opened?
+  refresh() {
+    if (!this.id) return
+    readState().then(r => {
+      if (openedCapsule() === this.id) this.capsuleOn = false
+      if (r.ok) {
+        const own = r.state.workouts.filter(x => x.id === this.id)[0]
+        this.unsynced = whole(r.state.unsynced)
+        // Neither stored nor waiting in memory any more: it went to the phone.
+        if (own || !unsavedWorkouts().some(x => x.id === this.id)) { this.saved = 1; this.sent = !own || !!own.synced }
+        if (this.sent) this.capsuleOn = false
+      }
+      this.showNote()
+    })
+  },
   left() {
     if (Number(this.saved) === 1) { this.done(); return }
     if (this.retrying) return
     const w = unsavedWorkouts().filter(x => x.id === this.id)[0]
-    if (!w) { this.saved = 1; this.showNote(); return } // already written by a later save, or sent
+    if (!w) { this.refresh(); return } // written by a later save, or sent
     this.retrying = true
     saveWorkout(w).then(res => {
       this.retrying = false
@@ -134,7 +140,7 @@ export default {
         this.unsynced = whole(res.state.unsynced)
         // The saved copy decides the capsule (another workout may have taken today's while this one waited).
         const kept = res.state.workouts.filter(x => x.id === this.id)[0]
-        if (kept) { this.capsule = kept.capsule ? 1 : 0; this.capsuleOn = !!kept.capsule }
+        if (kept) { this.capsule = kept.capsule ? 1 : 0; this.capsuleOn = !!kept.capsule && openedCapsule() !== this.id }
       }
       this.showNote()
     })
