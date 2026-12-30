@@ -80,8 +80,10 @@
     away = true;
     $('away').hidden = false; setInert();
   });
-  // Test tools (sample workouts, "pretend I'm there") show only when the page is opened with ?test=1.
-  const TEST = new URLSearchParams(location.search).get('test') === '1';
+  // Test tools (sample workouts, "pretend I'm there") hand out energy, so ?test=1 shows them only on this
+  // computer or the home network, never on the public site.
+  const LOCAL = /^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+  const TEST = LOCAL && new URLSearchParams(location.search).get('test') === '1';
   window.claude?.hot?.snapshot?.(() => S);
 
   const stars = n => '★'.repeat(n);
@@ -157,12 +159,35 @@
     $('plv').textContent = t('Lv {n}', { n: G.level(s) }) + (s.rank > 1 ? ' · ' + t('R{n}', { n: s.rank }) : '');
     $('en').textContent = S.energy; $('sh').textContent = S.gacha.shards;
   }
+  // Replaces an element's content only when it changed, so buttons keep taps and lists stay open.
+  const shownHtml = new WeakMap();
+  function setHtml(el, html) {
+    if (shownHtml.get(el) === html) return false;
+    shownHtml.set(el, html);
+    el.innerHTML = html;
+    return true;
+  }
+  // The same for a list: one element per row id. A row whose text is unchanged is never replaced, even when
+  // others move around it. row(x) gives { cls, html }; ready(x) runs for new or changed rows.
+  function setRows(box, list, row, ready) {
+    const old = {}, changed = [];
+    [...box.children].forEach(el => { if (list.some(x => x.id === el.dataset.id)) old[el.dataset.id] = el; else el.remove(); });
+    list.forEach((x, i) => {
+      const r = row(x), el = old[x.id] || document.createElement('div');
+      el.dataset.id = x.id; el.className = r.cls;
+      if (setHtml(el, r.html)) changed.push(x);
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    });
+    changed.forEach(ready);
+  }
   function renderHome() {
     const s = S.owned[S.partner];
-    $('stats-home').innerHTML = $('stats-train').innerHTML = statRows(s);
+    $('stats-home').innerHTML = statRows(s);
     $('power').textContent = t('battle power {n}', { n: B.power(s) });
-    $('feed').innerHTML = !S.feed.length ? `<li class="empty">${t('No workouts yet. Do one with your watch, then scan it here. You start with 240 energy to try a summon.')}</li>` : S.feed.slice(0, 4).map(w => `<li><span class="ico${w.leader ? ' boss' : ''}">${w.leader ? CROWN : PULSE}</span><span><b>${t('{kind}, {min} min', { kind: t(w.kind), min: w.min })}${w.demo ? ' <em class="demo">' + t('demo') + '</em>' : ''}${w.sample ? ' <em class="demo">' + t('test') + '</em>' : ''}</b><small>${t('{t} · avg {hr} bpm', { t: when(w), hr: w.hr })}</small></span><span class="gain">+${w.e} ${BOLT.replace('<svg', '<svg width="16" height="16" fill="#f5b400"')}</span></li>`).join('');
+    $('feed').innerHTML = !S.feed.length ? `<li class="empty">${t('No workouts yet.')}</li>` : S.feed.slice(0, 4).map(w => `<li><span class="ico${w.leader ? ' boss' : ''}">${w.leader ? CROWN : PULSE}</span><span><b>${t('{kind}, {min} min', { kind: esc(t(w.kind)), min: w.min })}${w.demo ? ' <em class="demo">' + t('demo') + '</em>' : ''}${w.sample ? ' <em class="demo">' + t('test') + '</em>' : ''}</b><small>${t('{t} · avg {hr} bpm', { t: esc(when(w)), hr: w.hr })}</small></span><span class="gain">+${w.e} ${BOLT.replace('<svg', '<svg width="16" height="16" fill="#f5b400"')}</span></li>`).join('');
     renderGoals();
+    $('start').hidden = S.feed.length > 0;
+    backupAge();
   }
   // This week's goal and what the next workout can earn.
   function renderGoals() {
@@ -179,6 +204,7 @@
   function nextBot() { return S.battle.cleared < B.BOTS.length ? S.battle.cleared : -1; }
   function renderTrain() {
     const s = S.owned[S.partner], left = G.dailyLeft(S), gain = left > 0 ? 2 : 1, n = G.DAILY_BONUS, streak = G.streakNow(S);
+    $('stats-train').innerHTML = statRows(s);
     $('daily').innerHTML = `<span class="dots">${Array.from({ length: n }, (_, i) => `<i class="${i < n - left ? 'on' : ''}"></i>`).join('')}</span>` +
       `<span><b>${left > 0 ? t(left === 1 ? 'Daily bonus: {n} double drill left' : 'Daily bonus: {n} double drills left', { n: left }) : t('Daily bonus done. See you tomorrow!')}</b>` +
       `<small>${t('The first {n} drills each day give +2.', { n })} ${streak > 0 ? t(streak === 1 ? 'Streak: {n} day' : 'Streak: {n} days', { n: streak }) : t('Train today to start a streak.')}</small></span>`;
@@ -235,7 +261,7 @@
       return `<div class="bot${open ? '' : ' locked'}"><div class="mini" id="bot-${b.id}"></div><span><b>${open ? tr.name : '???'}</b><small>${sub}</small></span>${right}</div>`;
     }).join('');
     B.BOTS.forEach(b => still($('bot-' + b.id), b.pet));
-    if (typeof leaderRows === 'function') leaderRows();
+    leaderRows();
   }
   function skillBox(id) {
     const sk = B.skillsOf(id), p = G.look(id);
@@ -256,17 +282,19 @@
     $('skills-title').textContent = t('{pet}\'s skills', { pet: G.look(S.partner).name });
     $('skills').innerHTML = skillBox(S.partner);
   }
-  function render() {
-    header(); renderHome(); renderTrain(); renderSummon(); renderBattle(); renderTeam();
-  }
+  // Only the open tab is drawn (the odds alone are hundreds of simulated fights); go() draws the others.
+  const VIEWS = { home: renderHome, train: renderTrain, summon: renderSummon, battle: renderBattle, team: renderTeam };
+  let view = 'home';
+  function render() { header(); VIEWS[view](); }
 
   // ---- tabs -----------------------------------------------------------------------------------
-  const VIEWS = ['home', 'train', 'summon', 'battle', 'team'];
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.v)));
   function go(v) {
-    VIEWS.forEach(x => { $('v-' + x).hidden = x !== v; });
+    view = v;
+    Object.keys(VIEWS).forEach(x => { $('v-' + x).hidden = x !== v; });
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
     $('main').scrollTop = 0;
+    render();
   }
 
   // ---- home -----------------------------------------------------------------------------------
@@ -280,7 +308,7 @@
     const b = e.target.closest('button[data-k]');
     if (!b) return;
     const r = commit(S => G.train(S, b.dataset.k));
-    if (!r.ok) { if (!r.failed) toast(r.reason === 'max' ? t('This stat is at its maximum') : t('Not enough energy. Time to move!')); render(); return; }
+    if (!r.ok) { if (!r.failed && !r.away) toast(r.reason === 'max' ? t('This stat is at its maximum') : t('Not enough energy. Time to move!')); render(); return; }
     render();
     toast(t(r.gain > 1 ? '+{n} {stat} for {pet} (daily bonus)' : '+{n} {stat} for {pet}', { n: r.gain, stat: STATS.find(x => x[0] === r.stat)[1], pet: G.look(r.pet).name }));
     play('g-train', 'run', 15, { onEnd: () => cheerThenIdle('g-train') });
@@ -295,7 +323,7 @@
   function pull(n) {
     if (busy) return;
     const r = commit(S => G.summon(S, n));
-    if (!r.ok) { if (!r.failed) toast(t('Not enough energy. Time to move!')); render(); return; }
+    if (!r.ok) { if (!r.failed && !r.away) toast(t('Not enough energy. Time to move!')); render(); return; }
     busy = true; pullBtn = n === 1 ? 'pull1' : 'pull10';
     setInert();
     lastPull = r.results;
@@ -350,7 +378,7 @@
     const b = e.target.closest('button[data-buy]');
     if (!b) return;
     const r = commit(S => G.shopBuy(S, b.dataset.buy)), name = G.look(b.dataset.buy).name;
-    if (!r.ok) { if (!r.failed) toast(r.reason === 'shards' ? t('Not enough shards yet') : t('Already at max rank')); render(); return; }
+    if (!r.ok) { if (!r.failed && !r.away) toast(r.reason === 'shards' ? t('Not enough shards yet') : t('Already at max rank')); render(); return; }
     render();
     toast(r.kind === 'new' ? t('{pet} joined your team!', { pet: name }) : t('{pet} ranked up: +1 to every stat', { pet: name }));
   });
@@ -378,8 +406,8 @@
     $('a-m' + side).style.width = (meter / B.METER_MAX * 100) + '%';
   }
   function leaderLines(c) {
-    const m = /^L(-?\d+)_(-?\d+)$/.exec(c.id), src = m && LD.leaderInCell(+m[1], +m[2]);
-    return src || { intro: t('My record stands. Show me your workout!'), win: t('My record holds. Train and try again!'), lose: t('Your workout beat mine. The area is yours!') };
+    const src = LD.leaderById(c.id, c); // a real player leading the area has the plain lines
+    return src && src.name === c.name ? src : { intro: t('My record stands. Show me your workout!'), win: t('My record holds. Train and try again!'), lose: t('Your workout beat mine. The area is yours!') };
   }
 
   // what: { bot: index } or { duel: result from a synced workout }
@@ -399,7 +427,7 @@
       };
     } else {
       const st = commit(S => G.startBotFight(S, what.bot, Date.now() & 0x7fffffff));
-      if (!st.ok) { if (!st.failed) toast(t('Beat the previous bot first.')); return; }
+      if (!st.ok) { if (!st.failed && !st.away) toast(t('Beat the previous bot first.')); return; }
       const bt = L.bots[B.BOTS[what.bot].id];
       f = {
         key: 'bot:' + what.bot, live: true, battle: st.battle, bot: what.bot, fid: st.id, pets: [st.me.pet, st.bot.pet],
@@ -675,6 +703,7 @@
     endFight(last);
   });
   function closeArena() {
+    const won = fight && fight.duel && fight.duel.won && !fight.duel.practice;
     if (fight) clearTimeout(fight.timer);
     fight = null;
     clearFx();
@@ -684,11 +713,12 @@
     setInert(false);
     render();
     if (pendingDuel) setTimeout(playPendingDuel, 400);
+    if (won && NET && !NET.joined()) toast(t('Join online play in the Battle tab within a day to lead this area for everyone.'));
   }
   // While the arena or the scanner is open the screens behind can't be focused or clicked.
   // Worked out from both, so closing one never frees the background under the other.
   function setInert() {
-    const on = busy || !$('arena').hidden || !$('scan').hidden || !$('gain').hidden || !$('away').hidden || !$('reveal').hidden;
+    const on = busy || !$('arena').hidden || !$('scan').hidden || !$('gain').hidden || !$('away').hidden || !$('reveal').hidden || !$('welcome').hidden;
     ['main', '.tabs', '.top'].forEach(sel => { const el = sel[0] === '.' ? document.querySelector(sel) : $(sel); if (el) el.inert = on; });
   }
   $('a-quit').addEventListener('click', () => {
@@ -741,21 +771,24 @@
   // opts.quiet: the caller shows refusals itself (the scanner keeps them on screen).
   function takeWorkout(w, opts) {
     opts = opts || {};
-    const res = commit(S => { const r = G.addWorkout(S, w, Date.now()); return Object.assign({ ok: !r.future && !r.duplicate }, r); });
+    const res = commit(S => { const r = G.addWorkout(S, w, Date.now()); return Object.assign({ ok: !r.future && !r.duplicate && !r.tooOld }, r); });
     if (res.future) { if (!opts.quiet) toast(t('This workout is dated in the future. Check the time on your watch.')); return res; }
     if (res.duplicate) { if (!opts.quiet) toast(t('This workout was already synced')); return res; }
     if (res.tooOld) { if (!opts.quiet) toast(t('This workout is older than the last 1,000 this phone remembers, so it can\'t be added.')); return res; }
     if (res.failed) return res;
     if (res.away) { if (!opts.quiet) toast(t('FitMon is open in another tab')); return res; }
     render();
+    // From now on there is something to lose: ask the browser not to clear it when space runs low.
+    if (opts.watch && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     play('g-home', 'run', 12, { onEnd: () => cheerThenIdle('g-home') });
     if (res.duel) pendingDuel = res.duel;
     showGain(res, opts.watch);
-    // Online: a win against an area leader is sent to the server, which has the final say.
+    // Online: a win against an area leader is sent to the server, which has the final say. Not joined yet:
+    // it waits on this phone, and counts if you join within a day.
     const d = res.duel;
     if (NET && d && d.won && !d.practice && opts.code && d.leader) {
       const c = d.leader;
-      NET.claim({ area: c.id, code: opts.code, since: c.since, at: isFinite(c.lat) ? { lat: c.lat, lng: c.lng } : null, title: c.title || '' }).then(claimOutcomes);
+      NET.claim({ area: c.id, code: opts.code, since: c.since, at: isFinite(c.lat) ? { lat: c.lat, lng: c.lng } : null }).then(claimOutcomes);
     }
     return res;
   }
@@ -799,7 +832,12 @@
       rows.push(`${t('No bonus this time')}<b>${miss.join(' · ')}</b>`);
       rows.push(`<small>${t('Work out for at least {m} minutes with {e}+ effort in your best 10 minutes to earn bonuses, count for the weekly goal and set records.', { m: G.BONUS_MIN, e: G.BONUS_EFFORT })}</small>`);
     }
-    if (res.challengeWaits) rows.push(`<small>${res.challengeWaits === 'rest' ? t('No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.') : t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })}</small>`);
+    if (res.challengeWaits) rows.push(`<small>${{
+      early: t('It started before you tapped Challenge, so it can\'t settle your leader challenge.'),
+      late: t('It started more than {h} hours after you tapped Challenge, so it can\'t settle your leader challenge.', { h: LD.CHALLENGE_HOURS }),
+      rest: t('No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.'),
+      short: t('Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.', { m: LD.WINDOW_MIN })
+    }[res.challengeWaits]}</small>`);
     $('g-total').textContent = '+' + (e + (b.energy || 0));
     $('g-list').innerHTML = rows.map(r => `<li>${r}</li>`).join('');
     // What it buys: drills now affordable and progress to the next summon.
@@ -851,7 +889,7 @@
   const live = id => id === scan.session && !$('scan').hidden;
   function openScan() {
     if (!SY) return;
-    if (NET && S.challenge) NET.leaders([S.challenge.id], fresh);
+    if (NET && NET.joined() && S.challenge) NET.leaders([S.challenge.id], fresh);
     const id = ++scan.session;
     lastBad = { text: '', at: 0 };
     $('scan').hidden = false; setInert();
@@ -958,10 +996,11 @@
   });
   // Opened from a link in the watch's code (when the watch has SYNC_URL set): add it, then tidy the address.
   // The w= part is removed from the address only once the workout is saved (or was already there).
+  const linked = () => !!SY && /[#?&]w=/.test(location.href);
   function linkedWorkout() {
-    if (!SY || !/[#?&]w=/.test(location.href)) return;
+    if (!linked() || !$('welcome').hidden) return;
     const r = SY.decode(location.href);
-    const res = r.ok ? takeWorkout(r.workout, { code: SY.extract(location.href) }) : null;
+    const res = r.ok ? takeWorkout(r.workout, { watch: true, code: SY.extract(location.href) }) : null;
     if (!r.ok) toast(t('That isn\'t a FitMon workout code.'));
     // Keep the link while the workout could still be added later: not saved, another tab playing, or the
     // watch clock ahead (it stops being "in the future" once the time comes).
@@ -974,15 +1013,100 @@
     } catch (e) { /* ignore */ }
   }
   window.addEventListener('hashchange', linkedWorkout);
+  // The watch's link opened where no game is saved yet: a new player, or one whose phone opened another
+  // browser than usual. Ask before a second game starts here.
+  const IN_APP = /MicroMessenger|QQ\/|Weibo|DingTalk|Feishu|Lark|AlipayClient|FBA[NV]|Instagram|Line\/|BytedanceWebview/i.test(navigator.userAgent);
+  function welcome() {
+    $('w-app').hidden = !IN_APP; $('w-link').hidden = !linked();
+    $('welcome').hidden = false; setInert();
+    $('w-start').focus({ preventScroll: true });
+  }
+  $('w-start').addEventListener('click', () => { $('welcome').hidden = true; setInert(); linkedWorkout(); });
+  $('w-copy').addEventListener('click', () => copyText(location.href).then(() => toast(t('Link copied. Open it in the browser where you play.')), () => toast(t('Copying isn’t allowed here. Copy the address of this page instead.'))));
+
+  // ---- first steps and backup ------------------------------------------------------------------
+  $('s-watch').hidden = !window.FITMON_WATCH_APP;
+  if (window.FITMON_WATCH_APP) $('s-watch').href = window.FITMON_WATCH_APP;
+  $('s-summon').addEventListener('click', () => go('summon'));
+  function copyText(text) {
+    const old = () => { // older browsers, and pages without https
+      const a = document.createElement('textarea');
+      a.value = text; a.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(a); a.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* refused */ }
+      a.remove();
+      return ok ? Promise.resolve() : Promise.reject(new Error('copy'));
+    };
+    return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text).catch(old) : old();
+  }
+  const BK = window.PulseBackup, ACC = window.PulseNet, BK_KEY = 'pulsepal-backup', BK_DAYS = 30;
+  // Next to "Back up": when that last happened. Pink once there is something to lose and no recent backup.
+  function backupAge() {
+    let at = 0;
+    try { at = +localStorage.getItem(BK_KEY) || 0; } catch (e) { /* storage off */ }
+    const days = Math.floor((Date.now() - at) / 864e5);
+    $('bk-when').textContent = !at ? t('no backup yet') : days < 1 ? t('backed up today') : t(days === 1 ? '{n} day ago' : '{n} days ago', { n: days });
+    $('bk-when').classList.toggle('due', S.feed.length >= 3 && (!at || days >= BK_DAYS));
+  }
+  function backupText() { refresh(); return BK.make({ save: S, online: ACC.backup(), at: Date.now() }); }
+  function backedUp(msg) { try { localStorage.setItem(BK_KEY, Date.now()); } catch (e) { /* storage off */ } backupAge(); toast(msg); }
+  $('bk-copy').addEventListener('click', () => {
+    const text = backupText();
+    copyText(text).then(() => backedUp(t('Backup copied. Paste it into your notes.')), () => {
+      $('bk-in').value = text; $('bk-in').select();
+      toast(t('Copy the selected text yourself: this browser doesn’t allow it.'));
+    });
+  });
+  $('bk-file').addEventListener('click', () => {
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([backupText()], { type: 'text/plain' }));
+    a.href = url; a.download = 'fitmon-backup-' + new Date().toISOString().slice(0, 10) + '.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // Browsers inside other apps often drop downloads without a word, so there it doesn't count as a backup.
+    if (IN_APP) toast(t('This app may block downloads. Use “Copy backup” instead.'));
+    else backedUp(t('Backup file sent to your downloads. Check that it’s there.'));
+  });
+  function restore(text) {
+    const r = BK.read(text);
+    if (!r.ok) {
+      toast(r.reason === 'check' ? t('This backup is incomplete or damaged. Copy all of it and try again.')
+        : r.reason === 'version' ? t('This backup is from a newer FitMon. Reload this page and try again.') : t('That isn’t a FitMon backup.'));
+      return;
+    }
+    const next = G.sanitize(r.save), d = new Date(r.at);
+    if (!confirm(t('Replace the game in this browser with the backup from {date}? It has {n} pets and {e} energy.', { date: d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), n: Object.keys(next.owned).length, e: next.energy }))) return;
+    const before = JSON.stringify(S);
+    if (!commit(() => { S = next; return { ok: true }; }).ok) return;
+    if (!ACC.restore(r.online)) {
+      commit(() => { S = G.sanitize(JSON.parse(before)); return { ok: true }; });
+      render();
+      toast(t('Couldn\'t save on this phone, so nothing changed. Free up space or leave private mode, then try again.'));
+      return;
+    }
+    if (r.online && r.online.player) { online.lost = []; online.error = online.gone = false; } // that was another account
+    $('bk-in').value = '';
+    render();
+    idle('g-home'); idle('g-train');
+    toast(t('Your game is back!'));
+    netSync(true);
+  }
+  $('bk-load').addEventListener('click', () => restore($('bk-in').value));
+  $('bk-open').addEventListener('click', () => $('bk-pick').click());
+  $('bk-pick').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) f.text().then(text => { e.target.value = ''; restore(text); }, () => toast(t('That isn’t a FitMon backup.')));
+  });
 
   // ---- area leaders on the map ---------------------------------------------------------------
   // Your position stays in this page only; it is never saved or sent anywhere except the map tile server.
   const SAMPLE = { lat: 1.2966, lng: 103.7764 }; // shown until you share your location
-  const map = { pos: null, sample: true, pretend: false, leaflet: null, layer: null, list: [] };
+  const map = { pos: null, sample: true, pretend: false, lost: false, leaflet: null, me: [], pins: {}, list: [] };
   const fmtDist = m => m < 1000 ? m + ' m' : (m / 1000).toFixed(1) + ' km';
   const bars = mins => `<span class="spark">${mins.map(x => `<i style="height:${Math.max(6, x / 5 * 100)}%"></i>`).join('')}</span>`;
   function challengeCard() {
     const el = $('challenge');
+    if (view !== 'battle') return;
     if (G.challengeStale(S) && commit(S => { G.cancelChallenge(S); return { ok: true }; }).ok) toast(t('Your leader challenge ran out of time'));
     const c = S.challenge;
     if (!c) { el.hidden = true; return; }
@@ -991,16 +1115,16 @@
     const h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000);
     const best = LD.bestWindow(c.record.effortByMin);
     el.hidden = false;
-    el.innerHTML = `<h2>${t('Challenge: {name}', { name: esc(c.name) })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
+    setHtml(el, `<h2>${t('Challenge: {name}', { name: esc(c.name) })} <small>${open ? t('{h}h {m}m to start', { h, m }) : t('time is up')}</small></h2>` +
       (open ? `<p class="note" style="margin-top:0">${t('Start a workout with your watch now. If your best 10 minutes beat <b>{s}</b>, you take the area and +{r} energy. Pet stats don\'t count here, only your effort.', { s: best.score, r: c.reward })}` +
-        ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })}` +
-        (S.best.score ? ' ' + (LD.beatsRecord(S.best.score, best.score) ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : best.score >= LD.PERFECT ? t('Your best so far is {p}. Match {s} to win.', { p: S.best.score, s: best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
+        ` ${t('That is like 10 minutes averaging zone {z}.', { z: (best.score / 10).toFixed(1) })} ${t('Push only as hard as feels safe for you.')}` +
+        (S.best.score ? ' ' + (LD.beatsRecord(S.best.score, best.score) ? t('Your best so far is {p}: you have beaten this before.', { p: S.best.score }) : best.score >= LD.PERFECT ? t('Your best so far is {p}. Match {s} to win.', { p: S.best.score, s: best.score }) : S.best.score === best.score ? t('Your best so far ties this: go above {s} to win.', { s: best.score }) : t('Your best so far is {p}: beat it by more than {d}.', { p: S.best.score, d: Math.round((best.score - S.best.score) * 100) / 100 })) : '') + '</p>'
         : `<p class="note" style="margin-top:0">${t('No new workouts count now. A workout you started in time still counts when it syncs (within a day).')}</p>`) +
       `<div class="rec"><span>${t('Their best 10 min')}</span>${bars(best.mins)}<b>${best.score}</b></div>` +
       `<p class="note">${t('Effort per minute: zone 1 = 1 … zone 5 = 5, so 10 minutes in zone 3 scores 30.')}</p>` +
       `<button class="btn" data-scan="1">${t('Scan watch QR')}</button>` +
       (open && TEST ? `<div class="row2"><button class="btn ghost small" data-sync="1.6">${t('Test: easy workout')}</button><button class="btn ghost small" data-sync="4.3">${t('Test: hard workout')}</button></div>` : '') +
-      `<button class="btn small ghost giveup" data-giveup="1">${t('Give up')}</button>`;
+      `<button class="btn small ghost giveup" data-giveup="1">${t('Give up')}</button>`);
   }
   $('challenge').addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -1012,7 +1136,12 @@
   // ---- online: real players lead areas (net.js; off when config.js sets no API) ----------------
   const NET = window.PulseNet && window.PulseNet.on() ? window.PulseNet : null;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"'`]/g, ch => '&#' + ch.charCodeAt(0) + ';');
-  const online = { at: 0, busy: false, lost: [], top: [], error: false };
+  const online = { at: 0, busy: false, lost: [], top: [], error: false, gone: false };
+  // What an area is called on this phone. Stations found at run time keep the name they had when you won them.
+  function areaName(id) {
+    const L = LD.leaderById(id), own = S.areas[id];
+    return (L && (L.station || (L.level && (ZH && L.titleZh ? L.titleZh : L.title)))) || (own && own.title) || t('an area');
+  }
   // Fresh leader data arrived: update an open challenge's record, then redraw the list.
   function fresh(real) {
     const c = S.challenge, r = c && real[c.id];
@@ -1024,7 +1153,7 @@
     let changed = false;
     (outs || []).forEach(o => {
       if (o.won || o.error === 'mine') return;
-      const id = o.claim.area, area = o.claim.title || id;
+      const id = o.claim.area, area = areaName(id);
       if (commit(S => ({ ok: G.dropArea(S, id) })).ok) changed = true;
       toast(o.won === false && o.record ? t('{name} set a higher record ({s}) just before you, so {area} stays theirs.', { name: o.record.name, s: o.record.score, area })
         : t('Your win at {area} couldn’t be confirmed online, so the area isn’t yours.', { area }));
@@ -1033,69 +1162,100 @@
   }
   // Send waiting wins, then ask which areas you lead and who took any from you.
   function netSync(force) {
-    if (!NET || online.busy || document.hidden || (!force && Date.now() - online.at < 60000)) return;
-    online.busy = true;
+    if (!NET || away || !NET.joined() || document.hidden || (!force && Date.now() - online.at < 60000)) return;
+    if (online.busy) { online.again = online.again || !!force; return; }
+    online.busy = true; online.again = false;
     let first = false;
     try { first = localStorage.getItem('fitmon-online') !== '1'; } catch (e) { /* storage off */ }
-    NET.ensure(S.partner).then(() => NET.flush()).then(claimOutcomes)
+    NET.flush().then(claimOutcomes)
       .then(() => NET.sync({ pet: S.partner }))
       .then(b => {
-        // Areas won before online play don't carry over (the server never saw those workouts).
-        const offline = first ? Object.keys(S.areas).length : 0;
+        if (away) return; // the tab that plays now asks for itself
+        b.lost.forEach(x => { x.title = areaName(x.area); });
+        let gone = [];
+        // Not saved: another tab plays now, or this phone is full. The news then comes again with the next answer.
+        if (!commit(S => { gone = G.syncAreas(S, b.areas, NET.waiting().concat(b.more ? Object.keys(S.areas) : [])); return { ok: true }; }).ok) return;
         try { localStorage.setItem('fitmon-online', '1'); } catch (e) { /* storage off */ }
-        commit(S => { G.syncAreas(S, b.areas, NET.waiting().concat(b.more ? Object.keys(S.areas) : [])); return { ok: true }; });
-        if (offline) toast(t('Online play is on! Areas you won offline don’t carry over: win them again to lead them for everyone.'));
-        if (b.lost && b.lost.length) {
+        b.seen();
+        // Areas won before online play don't carry over (the server never saw those workouts), except the last day's wins.
+        if (first && gone.length) toast(t('Online play is on! Areas you won offline don’t carry over: win them again to lead them for everyone.'));
+        if (b.lost.length) {
           online.lost = b.lost.concat(online.lost).slice(0, 5);
           const x = b.lost[0];
-          toast(t('{name} took {area} from you (record {s}). Win it back!', { name: x.by, area: x.title || x.area, s: x.score }));
+          toast(t('{name} took {area} from you (record {s}). Win it back!', { name: x.by, area: x.title, s: x.score }));
         }
-        online.error = false;
+        online.error = online.gone = false;
         render();
       })
-      .catch(() => { online.error = true; onlineCard(); })
-      .then(() => { online.busy = false; online.at = Date.now(); });
+      .catch(e => {
+        if (e && e.moved) { online.again = true; return; } // a backup brought another account: ask again for that one
+        online.error = true; online.gone = !!(e && e.gone); onlineCard();
+      })
+      .then(() => { online.busy = false; online.at = Date.now(); if (online.again) netSync(true); });
   }
   function onlineCard() {
     const el = $('ld-online');
-    if (!el) return;
     el.hidden = !NET;
-    if (!NET) return;
+    if (!NET || view !== 'battle') return;
+    const old = NET.old(), invite = !NET.joined() || online.gone;
+    el.classList.toggle('invite', invite);
+    if (invite) {
+      setHtml(el, `<b>${online.gone ? t('The server no longer knows this account.') : old ? t('Keep playing online?') : t('Play online?')}</b>` +
+        `<p class="note">${online.gone ? t('Unused accounts are removed after half a year. Join again to get a new one; your pets and energy stay.') : old ? t('An earlier version of FitMon made an online account on this phone. It is paused until you choose: join to keep it, or delete it.') : t('Real players lead areas too. Join to see them and to show your wins to everyone.')}</p>` +
+        `<p class="note">${t('When you win an area, FitMon sends that area and the workout’s code: start time, length, average heart rate and best 10 minutes. Others see a random name, your pet and those 10 minutes. You can leave and delete it at any time.')} <a href="privacy.html">${t('Privacy')}</a></p>` +
+        `<button class="btn join" id="ld-join">${t('Join online play')}</button>` + (old ? `<button class="btn ghost small" id="ld-leave">${t('Delete the account')}</button>` : ''));
+      return;
+    }
     online.top = NET.top(list => { online.top = list; onlineCard(); });
-    const name = NET.name();
-    el.innerHTML = `<p class="note">${name ? t('Playing online as <b>{name}</b>.', { name: esc(name) }) : t('Joining online play…')} ` +
-      (name ? `<button class="btn ghost small" id="ld-rename">${t('Rename')}</button>` : '') +
+    const listOpen = !!el.querySelector('details[open]');
+    if (!setHtml(el, `<p class="note">${t('Playing online as <b>{name}</b>.', { name: esc(NET.name()) })}` +
       (online.error ? ` <small>${t('Offline right now: wins are sent when you are back online.')}</small>` : '') + '</p>' +
-      online.lost.map(x => `<p class="note lost">${t('{name} took {area} from you (record {s}). Win it back!', { name: esc(x.by), area: esc(x.title || x.area), s: x.score })}</p>`).join('') +
+      `<button class="btn ghost small" id="ld-name">${t('New name')}</button><button class="btn ghost small" id="ld-leave">${t('Leave online play')}</button>` +
+      online.lost.map(x => `<p class="note lost">${t('{name} took {area} from you (record {s}). Win it back!', { name: esc(x.by), area: esc(x.title), s: x.score })}</p>`).join('') +
       (online.top.length ? `<details class="top"><summary>${t('Top area leaders')}</summary><ol>` +
-        online.top.map(p => `<li${p.pub && p.pub === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : '');
+        online.top.map(p => `<li${p.pub && p.pub === NET.myId() ? ' class="me"' : ''}><b>${esc(p.name)}</b> · ${p.areas === 1 ? t('1 area') : t('{n} areas', { n: p.areas })}</li>`).join('') + '</ol></details>' : ''))) return;
+    const list = el.querySelector('details');
+    if (list) list.open = listOpen;
   }
+  const noServer = () => toast(t('Couldn’t reach the FitMon server. Try again later.'));
   $('ld-online').addEventListener('click', e => {
-    if (!e.target.closest('#ld-rename')) return;
-    const v = prompt(t('Your name for other players (up to 16 letters):'), NET.name());
-    if (v == null || !v.trim()) return;
-    NET.rename(v).then(r => { toast(t('You are now {name}', { name: r.name })); leaderRows(); }).catch(() => toast(t('Couldn’t reach the FitMon server. Try again later.')));
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    const wait = p => { b.disabled = true; return p.catch(noServer).then(() => { b.disabled = false; leaderRows(); }); };
+    if (b.id === 'ld-join') {
+      if (online.gone) { NET.forgetMe(true); online.lost = []; }
+      wait(NET.join(S.partner).then(() => { online.gone = online.error = false; netSync(true); toast(t('You are now {name}', { name: NET.name() })); }));
+    } else if (b.id === 'ld-name') wait(NET.newName().then(r => toast(t('You are now {name}', { name: r.name }))));
+    else if (b.id === 'ld-leave' && confirm(t('Leave online play? Your name, areas and records are deleted from the server. Everything on this phone stays.'))) {
+      wait(NET.leave().then(mine => { if (!mine) return; online.lost = []; online.error = false; toast(t('You left online play. Everything on the server is deleted.')); }));
+    }
   });
   window.addEventListener('online', () => netSync(true));
   setInterval(() => netSync(), 5 * 60000);
 
+  // Drawn again on every GPS update, so rows, pins and the open list are left alone unless they changed
+  // (a row replaced between press and release would swallow the tap). Distances are filled in afterwards.
   function leaderRows() {
+    if (view !== 'battle') return;
     challengeCard();
     const here = map.pos || SAMPLE;
     map.list = LD.leadersNear(here.lat, here.lng).slice(0, 8).map(ld => G.areaLeader(S, ld));
     // Above the stations: the region (city N/S/E/W/Central) and country leaders of where you are.
     // You are inside both, so distance doesn't matter; they open once you lead enough areas below.
-    map.big = LD.bigLeaders(here.lat, here.lng).map(ld => G.areaLeader(S, Object.assign(ld, { distanceM: 0 })));
+    // Only station areas count for them, so without stations around they show only if you are on your way there.
+    const stations = map.list.some(ld => /^S_/.test(ld.id)), city = LD.bigLeaders(here.lat, here.lng);
+    map.big = city.map(ld => G.areaLeader(S, Object.assign(ld, { distanceM: 0 }))).filter(ld => stations || ld.mine || G.unlockOf(S, ld).have);
     // Online: areas real players lead show them (and their record) instead of the generated leader.
-    if (NET) {
+    if (NET && NET.joined()) {
       const real = NET.leaders(map.list.concat(map.big).map(ld => ld.id), fresh);
       const me = NET.myId();
       const withReal = ld => { const r = real[ld.id]; return !r || ld.mine || (me && r.pub === me) ? ld : Object.assign({}, ld, { name: r.name, pet: r.pet, record: { effortByMin: r.effort, score: r.score }, real: true }); };
       map.list = map.list.map(withReal); map.big = map.big.map(withReal);
     }
     onlineCard();
-    $('big-leaders').innerHTML = map.big.map(ld => {
-      const u = G.unlockOf(S, ld), open = S.challenge && S.challenge.id === ld.id, ready = !u || u.have >= u.need;
+    const portrait = ld => still($('ldp-' + ld.id), ld.pet);
+    setRows($('big-leaders'), map.big, ld => {
+      const u = G.unlockOf(S, ld), open = S.challenge && S.challenge.id === ld.id && G.challengeOpen(S), ready = !u || u.have >= u.need;
       const title = ZH && ld.titleZh ? ld.titleZh : ld.title;
       const what = ld.level === 'region' ? t('Region leader') : t('Country leader');
       let btn;
@@ -1107,27 +1267,27 @@
         : t('Lead {n} regions of {area} to unlock ({have}/{n}).', { n: u.need, area: title, have: u.have });
       const sub = ld.mine ? t('You lead {area} · your record {s}', { area: title, s: ld.record.score })
         : `${what} · ${title} · ${t('record <b>{s}</b> · +{r}', { s: ld.record.score, r: ld.reward })}${ready ? '' : '<br>' + need}`;
-      return `<div class="bot big ${ld.level}${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}</div>`;
-    }).join('');
-    map.big.forEach(ld => still($('ldp-' + ld.id), ld.pet));
-    $('leaders').innerHTML = map.list.map(ld => {
-      const near = canGo(ld), open = S.challenge && S.challenge.id === ld.id;
+      return { cls: 'bot big ' + ld.level + (ld.mine ? ' mine' : ''), html: `<div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="crownmark">${CROWN}</span></b><small>${sub}</small></span>${btn}` };
+    }, portrait);
+    setRows($('leaders'), map.list, ld => {
+      const near = canGo(ld), open = S.challenge && S.challenge.id === ld.id && G.challengeOpen(S);
       let btn;
       if (ld.mine) btn = `<span class="yours">${CROWN} ${t('Yours')}</span>`;
       else if (open) btn = `<span class="yours wait">${t('Waiting')}</span>`;
       else btn = `<button class="btn small${near ? '' : ' ghost'}" data-leader="${ld.id}">${near ? t('Challenge') : t('Go there')}</button>`;
-      let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: fmtDist(ld.distanceM), s: ld.record.score, r: ld.reward });
+      let sub = ld.mine ? (ld.station ? ld.title + ' · ' : '') + t('You lead this area · your record {s}', { s: ld.record.score }) : t('{title} · {d} · record <b>{s}</b> · +{r}', { title: ld.title, d: `<span id="ldd-${ld.id}"></span>`, s: ld.record.score, r: ld.reward });
       // Your own best 10 minutes next to their record, so you know which leaders you can already beat.
-      if (!ld.mine && S.best.score) sub += ` · <span class="chance ${S.best.score > ld.record.score ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
-      return `<div class="bot${ld.mine ? ' mine' : ''}"><div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}</div>`;
-    }).join('');
-    map.list.forEach(ld => still($('ldp-' + ld.id), ld.pet));
+      if (!ld.mine && S.best.score) sub += ` · <span class="chance ${LD.beatsRecord(S.best.score, ld.record.score) ? 'good' : 'bad'}">${t('your best {p}', { p: S.best.score })}</span>`;
+      return { cls: 'bot' + (ld.mine ? ' mine' : ''), html: `<div class="mini" id="ldp-${ld.id}"></div><span><b>${ld.mine ? t('You') : esc(ld.name)}${ld.real ? ` <em class="real">${t('player')}</em>` : ''} <span class="stars">${'★'.repeat(ld.tier)}</span></b><small>${sub}</small></span>${btn}` };
+    }, portrait);
+    map.list.forEach(ld => { const el = $('ldd-' + ld.id); if (el) el.textContent = fmtDist(ld.distanceM); });
     $('ld-rec').textContent = t('{a} led · {w} W · {l} L', { a: Object.keys(S.areas).length, w: S.leaders.wins, l: S.leaders.losses });
     // In Singapore each MRT/LRT station is an area: say which one you are in.
     const area = LD.areaAt(here.lat, here.lng);
     const reg = area && area.region ? (ZH ? area.region.zh : area.region.name) : '';
     const where = area ? (area.codes.length ? t('You are in the {name} area ({codes}).', { name: area.name, codes: area.codes.join(' ') }) : t('You are in the {name} area.', { name: area.name })) + (reg ? ' ' + t('Region: {r}.', { r: reg }) : '') + ' ' : '';
-    $('loc-note').textContent = where + (map.sample
+    $('loc-note').textContent = where + (map.lost ? t('No GPS signal right now: this is your last known place.') + ' ' : '') +
+      (map.noStations && city.length && !stations ? t('The metro stations here couldn’t be loaded. Until they are, areas are 1 km squares.') + ' ' : '') + (map.sample
       ? t('Sample area: challenges here are practice only. Tap “Use my location” to see the real leaders near you.')
       : t('Go within {m} m of a leader, tap Challenge, then beat their workout record.', { m: LD.RANGE_M }));
     $('ld-legend').textContent = (area ? t('Each MRT/LRT station is an area. ') : '') + (map.big.length ? t('Lead 3 stations in a region to challenge its leader, and 2 regions to challenge the country leader. ') : '') +
@@ -1143,16 +1303,20 @@
     if (!map.leaflet) {
       map.leaflet = Lf.map('map', { zoomControl: false, attributionControl: true }).setView([here.lat, here.lng], 15);
       Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map.leaflet);
-      map.layer = Lf.layerGroup().addTo(map.leaflet);
+      map.me = [
+        Lf.circle([here.lat, here.lng], { radius: LD.RANGE_M, color: '#ff7d9e', weight: 2, fillOpacity: 0.08 }).addTo(map.leaflet),
+        Lf.marker([here.lat, here.lng], { icon: Lf.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map.leaflet)
+      ];
     }
-    map.layer.clearLayers();
-    Lf.circle([here.lat, here.lng], { radius: LD.RANGE_M, color: '#ff7d9e', weight: 2, fillOpacity: 0.08 }).addTo(map.layer);
-    Lf.marker([here.lat, here.lng], { icon: Lf.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map.layer);
+    map.me.forEach(x => x.setLatLng([here.lat, here.lng]));
+    Object.keys(map.pins).filter(id => !map.list.some(x => x.id === id)).forEach(id => { map.pins[id].remove(); delete map.pins[id]; });
     map.list.forEach(ld => {
-      const near = canGo(ld);
-      Lf.marker([ld.lat, ld.lng], { icon: Lf.divIcon({ className: 'pin-wrap', html: pinHtml(ld, near), iconSize: [44, 44], iconAnchor: [22, 22] }) })
-        .on('click', () => tapLeader(ld))
-        .addTo(map.layer);
+      const near = canGo(ld), key = [ld.pet, !!ld.mine, near].join();
+      if (map.pins[ld.id] && map.pins[ld.id].key === key) return;
+      if (map.pins[ld.id]) map.pins[ld.id].remove();
+      const pin = map.pins[ld.id] = Lf.marker([ld.lat, ld.lng], { icon: Lf.divIcon({ className: 'pin-wrap', html: pinHtml(ld, near), iconSize: [44, 44], iconAnchor: [22, 22] }) });
+      pin.key = key;
+      pin.on('click', () => { const now = map.list.find(x => x.id === ld.id); if (now) tapLeader(now); }).addTo(map.leaflet);
     });
   }
   // In range, or testing: "pretend I'm there", or the sample area shown before location is shared
@@ -1161,7 +1325,8 @@
   let confirmLeader = { id: '', at: 0 };
   function tapLeader(ld) {
     if (ld.mine) { toast(t('You lead this area. Others must beat your record {s}', { s: ld.record.score })); return; }
-    if (S.challenge && S.challenge.id === ld.id) { toast(t('Do a workout now to settle the challenge')); return; }
+    const same = !!S.challenge && S.challenge.id === ld.id;
+    if (same && G.challengeOpen(S)) { toast(t('Do a workout now to settle the challenge')); return; }
     if (!canGo(ld)) {
       if (map.leaflet) map.leaflet.setView([ld.lat, ld.lng], 16);
       toast(t('{name} is {d} away. Go there to challenge!', { name: ld.name, d: fmtDist(ld.distanceM) }));
@@ -1171,13 +1336,13 @@
     // Switching drops the open challenge, so it takes a second tap within a few seconds.
     if (replacing && !(confirmLeader.id === ld.id && Date.now() - confirmLeader.at < 5000)) {
       confirmLeader = { id: ld.id, at: Date.now() };
-      toast(t('You are already challenging {old}. Tap again to switch to {name}.', { old: S.challenge.name, name: ld.name }));
+      toast(same ? t('Time is up. Tap again to start over (a workout from last time won’t count then).') : t('You are already challenging {old}. Tap again to switch to {name}.', { old: S.challenge.name, name: ld.name }));
       return;
     }
     confirmLeader = { id: '', at: 0 };
     const r = commit(S => G.startChallenge(S, ld, { here: map.pretend || map.sample, practice: map.sample || map.pretend || !LD.canChallenge(ld) }));
     if (!r.ok) {
-      if (r.failed) return;
+      if (r.failed || r.away) return;
       if (r.reason === 'locked') toast(t('Not yet: lead {need} areas below it first ({have}/{need}).', { need: r.need, have: r.have }));
       else toast(t('Get within {m} m of {name} to challenge', { m: LD.RANGE_M, name: ld.name }));
       return;
@@ -1206,7 +1371,8 @@
   // OpenStreetMap names are shown inside HTML, so only plain text gets through (cached rows too).
   const cleanName = v => typeof v === 'string' ? v.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
   function cleanStationRow(r) {
-    if (!Array.isArray(r) || !/^[nwr]\d{1,12}$/.test(r[0]) || !isFinite(r[3]) || !isFinite(r[4])) return null;
+    if (!Array.isArray(r) || !/^[nwr]\d{1,12}$/.test(r[0]) || !Number.isFinite(r[3]) || !Number.isFinite(r[4])) return null;
+    if (LD.inSingapore(r[3], r[4])) return null; // just across the border: those are built in
     const en = cleanName(r[1]);
     return en ? [r[0], en, cleanName(r[2]), +r[3], +r[4]] : null;
   }
@@ -1244,9 +1410,13 @@
       .then(data => {
         const rows = osmRows(data);
         try { localStorage.setItem(ST_KEY + tile, JSON.stringify({ at: Date.now(), rows })); } catch (e) { /* not kept */ }
+        map.noStations = false;
         useStations(rows);
       })
-      .catch(() => { stLoading[tile] = false; }); // try again next time the position moves
+      .catch(() => { // try again when the position moves, but give a busy server a rest first
+        map.noStations = true; leaderRows();
+        setTimeout(() => { stLoading[tile] = false; }, 2 * 60000);
+      });
   }
   // Test tools: jump to a city to try its stations, regions and country leader.
   document.querySelectorAll('[data-city]').forEach(b => b.addEventListener('click', () => {
@@ -1256,23 +1426,29 @@
     leaderRows();
     if (map.leaflet) map.leaflet.setView([lat, lng], 14);
   }));
-  // One position watch at a time. If location fails or is turned off, it stops and the sample area returns.
+  // One position watch at a time. A lost signal (underground, indoors) keeps the last place and the watch
+  // running; only a refusal ends it and brings the sample area back.
   let locWatch = null;
   $('loc-btn').addEventListener('click', () => {
     if (!navigator.geolocation) { toast(t('This browser can\'t share location')); return; }
     if (locWatch !== null) return;
     $('loc-btn').disabled = true;
+    $('loc-btn').textContent = t('Finding you…');
     locWatch = navigator.geolocation.watchPosition(p => {
       const first = !map.pos;
       map.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
-      map.sample = false;
+      map.sample = map.lost = false;
       $('loc-btn').textContent = t('Following you');
       loadStations(map.pos.lat, map.pos.lng);
       leaderRows();
       if (first && map.leaflet) map.leaflet.setView([map.pos.lat, map.pos.lng], 15);
-    }, () => {
+    }, err => {
+      if (err.code !== 1) {
+        if (map.pos) { map.lost = true; leaderRows(); } else toast(t('No GPS signal yet. Still looking…'));
+        return;
+      }
       if (locWatch !== null) navigator.geolocation.clearWatch(locWatch);
-      locWatch = null; map.pos = null; map.sample = true;
+      locWatch = null; map.pos = null; map.sample = true; map.lost = false;
       const b = $('loc-btn'); b.disabled = false; b.textContent = t('Use my location');
       leaderRows();
       if (map.leaflet) map.leaflet.setView([SAMPLE.lat, SAMPLE.lng], 15);
@@ -1280,7 +1456,7 @@
     }, { enableHighAccuracy: true, maximumAge: 10000 });
   });
   $('here').addEventListener('change', e => { map.pretend = e.target.checked; leaderRows(); });
-  // Leaflet needs a visible box to size itself; refresh when the Battle tab opens.
+  // The window may have been resized while the map was hidden.
   document.querySelector('.tabs button[data-v="battle"]').addEventListener('click', () => setTimeout(() => map.leaflet && map.leaflet.invalidateSize(), 50));
 
   // ---- team -----------------------------------------------------------------------------------
@@ -1322,12 +1498,12 @@
   setInterval(() => { if (!document.hidden && S.challenge) challengeCard(); }, 30000);
 
   // A workout link that waited while another tab was playing is added once you play here.
-  $('away-btn').addEventListener('click', () => { claimTab(); linkedWorkout(); });
+  $('away-btn').addEventListener('click', () => { claimTab(); linkedWorkout(); netSync(); });
   document.querySelectorAll('.tools, label.here').forEach(el => { el.hidden = !TEST; });
 
   function boot(d) {
     claimTab();
-    const raw = d && d.owned ? d : loadLocal();
+    const raw = d && d.owned ? d : loadLocal(), fresh = !raw;
     try { S = G.sanitize(raw); } catch (e) {
       try { const j = localStorage.getItem(KEY); if (j && !localStorage.getItem(KEY + '-damaged')) localStorage.setItem(KEY + '-damaged', j); } catch (e2) { /* no room */ }
       S = G.newSave();
@@ -1336,9 +1512,22 @@
     if (S.battle.active && commit(S => ({ ok: G.abandonedFight(S) })).ok) setTimeout(() => toast(t('Your last fight was left unfinished, so it counts as a loss')), 600);
     render();
     idle('g-home'); idle('g-train');
-    linkedWorkout();
+    if (fresh && (linked() || IN_APP)) welcome(); else linkedWorkout();
     netSync(true);
   }
+  // The public site keeps itself on the phone (sw.js). A new version is taken over once this page has fully
+  // loaded, so one opening never mixes two versions; the next opening uses it.
+  if (!LOCAL && navigator.serviceWorker) window.addEventListener('load', () => {
+    const watch = w => {
+      if (!w) return;
+      const ready = () => { if (w.state === 'installed') w.postMessage('go'); };
+      ready(); w.addEventListener('statechange', ready);
+    };
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      watch(reg.waiting); watch(reg.installing);
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+    }).catch(() => { /* the game works without it */ });
+  });
   window.PulseApp = { get state() { return S; }, render, go };
   window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
 })();

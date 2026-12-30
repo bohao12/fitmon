@@ -1,17 +1,17 @@
 <template>
   <div class="page">
-    <text class="title">{{title}}</text>
-    <div class="stage" @click="open">
-      <image class="{{phase === 'shown' ? 'petimg' : 'cap'}}" style="margin-left: {{shake}}px" src="{{img}}" />
+    <text class="title {{k}}title">{{title}}</text>
+    <div class="stage {{k}}stage" @click="open">
+      <image class="cap {{k}}cap" style="margin-left: {{shake}}px" src="{{img}}" />
     </div>
-    <text class="stars" if="{{phase === 'shown'}}">{{starText}}</text>
-    <text class="small note">{{note}}</text>
-    <div class="row btns" if="{{phase === 'shown'}}">
-      <div class="btn half ghost" @click="done">
-        <text class="btn-text ghost-text">{{doneText}}</text>
+    <text class="stars {{k}}stars" if="{{phase === 'shown'}}">{{starText}}</text>
+    <text class="small note {{k}}small {{k}}note">{{note}}</text>
+    <div class="row {{k}}row btns" if="{{phase === 'shown'}}">
+      <div class="btn half ghost {{k}}btn" @click="done">
+        <text class="btn-text ghost-text {{k}}btn-text">{{doneText}}</text>
       </div>
-      <div class="btn half" @click="send">
-        <text class="btn-text">{{sendText}}</text>
+      <div class="btn half {{k}}btn" @click="send">
+        <text class="btn-text {{k}}btn-text">{{sendText}}</text>
       </div>
     </div>
   </div>
@@ -19,8 +19,8 @@
 
 <script>
 import router from '@system.router'
-import vibrator from '@system.vibrator'
-import { capsulePet } from '../common/rules.js'
+import { capsulePet, openedCapsule } from '../common/game.js'
+import { fit, buzz } from '../common/device.js'
 import { tr } from '../common/text.js'
 
 // The daily capsule from today's first bonus workout. Tap to open: it shakes, cracks and shows the pet.
@@ -33,6 +33,7 @@ export default {
     id: ''
   },
   private: {
+    k: '',
     phase: 'closed', // closed -> shaking -> shown
     img: '/common/capsule.png',
     shake: 0,
@@ -42,12 +43,15 @@ export default {
     doneText: 'Done',
     sendText: 'To phone'
   },
+  onInit() { fit(this) },
   onReady() {
     this.title = tr(this, 'capsule.title', 'Daily capsule!')
     this.note = tr(this, 'capsule.tap', 'Tap to open')
     this.doneText = tr(this, 'summary.done', 'Done')
     this.sendText = tr(this, 'summary.send', 'To phone')
   },
+  // The screen went off while it was shaking: show what's inside.
+  onShow() { if (this.phase === 'shaking') this.reveal() },
   onDestroy() { this.stop() },
   onHide() { this.stop() },
   stop() { if (timer) { clearInterval(timer); timer = null } },
@@ -72,10 +76,12 @@ export default {
     this.starText = '★★★'.slice(0, pet.rarity)
     this.note = tr(this, 'capsule.keep', 'Scan with FitMon to keep it')
     this.phase = 'shown'
-    try { vibrator.vibrate({ mode: 'long' }) } catch (e) { /* no buzz */ }
+    openedCapsule(this.id)
+    buzz('long')
   },
   done() { router.back() },
-  send() { router.push({ uri: 'sync', params: { id: this.id } }) }
+  // In place of this page: back from there is the summary, not a capsule already sent.
+  send() { router.replace({ uri: 'sync', params: { id: this.id } }) }
 }
 </script>
 
@@ -94,12 +100,16 @@ export default {
   align-items: center;
 }
 .cap {
-  width: 180px;
-  height: 180px;
-}
-.petimg {
   width: 192px;
   height: 192px;
+}
+.m-stage {
+  width: 300px;
+  height: 250px;
+}
+.t-stage {
+  width: 440px;
+  height: 390px;
 }
 .stars {
   color: #f5b400;
@@ -111,15 +121,24 @@ export default {
 .btns {
   margin-top: 4px;
 }
-.half {
-  width: 150px;
-  margin-left: 6px;
-  margin-right: 6px;
+.m-cap {
+  width: 240px;
+  height: 240px;
 }
-.ghost {
-  background-color: #f3dde3;
+.m-stars {
+  font-size: 40px;
 }
-.ghost-text {
-  color: #5b3b45;
+.t-cap {
+  width: 370px;
+  height: 370px;
+}
+.t-stars {
+  font-size: 64px;
+}
+.t-note {
+  margin-top: 8px;
+  width: 440px;
+  lines: 2;
+  text-align: center;
 }
 </style>

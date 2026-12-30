@@ -1,19 +1,21 @@
 <template>
   <div class="page">
-    <text class="title">{{title}}</text>
-    <image class="pet" src="{{capsuleOn ? '/common/capsule.png' : frame}}" @click="openCapsule" />
-    <div class="row">
-      <image class="icon" src="/common/bolt.png" />
-      <text class="big">+{{energy}}</text>
-      <text class="small">{{time}}  {{avgText}} {{avgHr}}</text>
-    </div>
-    <text class="small note">{{note}}</text>
-    <div class="row btns">
-      <div class="btn half ghost" @click="left">
-        <text class="btn-text ghost-text">{{doneText}}</text>
+    <text class="title {{k}}title">{{title}}</text>
+    <image class="pet {{k}}pet" src="{{capsuleOn ? '/common/capsule.png' : frame}}" @click="openCapsule" />
+    <div class="row {{k}}row" if="{{!why}}">
+      <div class="row">
+        <image class="icon {{k}}icon" src="/common/bolt.png" />
+        <text class="big {{k}}big">+{{energy}}</text>
       </div>
-      <div class="btn half" if="{{id}}" @click="send">
-        <text class="btn-text">{{sendText}}</text>
+      <text class="small {{k}}small">{{time}}  {{avgText}} {{avgHr}}</text>
+    </div>
+    <text class="small note {{k}}small {{k}}note">{{note}}</text>
+    <div class="row {{k}}row btns">
+      <div class="btn half ghost {{k}}btn" @click="left">
+        <text class="btn-text ghost-text {{k}}btn-text">{{doneText}}</text>
+      </div>
+      <div class="btn half {{k}}btn" if="{{id}}" @click="send">
+        <text class="btn-text {{k}}btn-text">{{sendText}}</text>
       </div>
     </div>
   </div>
@@ -21,8 +23,8 @@
 
 <script>
 import router from '@system.router'
-import vibrator from '@system.vibrator'
-import { FRAME_COUNT, saveWorkout, unsavedWorkouts, whole } from '../common/game.js'
+import { FRAME_COUNT, loadState, openedCapsule, saveWorkout, unsavedWorkouts, whole } from '../common/game.js'
+import { fit, buzz } from '../common/device.js'
 import { tr } from '../common/text.js'
 
 let animTimer = null
@@ -33,48 +35,73 @@ export default {
     time: '00:00',
     avgHr: 0,
     unsynced: 0,
-    demo: 0,
+    why: '', // why it isn't kept: 'short' (under a minute) or 'nohr' (no heart rate); '' when it is
     saved: 1,
     bonus: 0,
     capsule: 0,
     id: ''
   },
   private: {
+    k: '',
     frame: '/common/pet/cheer0.png',
-    title: 'Great job!',
+    title: '',
     avgText: 'avg',
     doneText: 'Done',
     sendText: 'To phone',
     note: '',
     retrying: false,
-    capsuleOn: false
+    capsuleOn: false,
+    sent: false
   },
+  onInit() { fit(this) },
   onReady() {
-    // A workout long and hard enough for the phone's bonuses says so. Whether a bonus is still free today
-    // (daily bonus already taken, weekly goal done) only the phone knows, so it says "counts", not what it pays.
-    this.title = Number(this.bonus) === 1 ? tr(this, 'summary.bonus', 'Counts for bonuses!') : tr(this, 'summary.title', 'Great job!')
     this.avgText = tr(this, 'summary.avg', 'avg')
     this.doneText = tr(this, 'summary.done', 'Done')
     this.sendText = tr(this, 'summary.send', 'To phone')
     this.retrying = false
     this.capsuleOn = Number(this.capsule) === 1
     this.showNote()
-    vibrator.vibrate({ mode: 'long' })
+    if (!this.why) buzz('long')
   },
   // Not saved: say so and offer Save again (the workout is still in memory and can go to the phone).
   showNote() {
     const ok = Number(this.saved) === 1
+    if (this.why === 'short') {
+      this.title = tr(this, 'summary.tooShort', 'Too short')
+      this.note = tr(this, 'summary.tooShortNote', 'Under a minute isn\'t kept')
+      return
+    }
+    if (this.why) {
+      this.title = tr(this, 'summary.noHr', 'No heart rate')
+      this.note = tr(this, 'summary.noHrNote', 'So no energy. Wear it snugly.')
+      return
+    }
+    // A workout long and hard enough for the phone's bonuses says so. Whether a bonus is still free today
+    // (daily bonus already taken, weekly goal done) only the phone knows, so it says "counts", not what it pays.
+    this.title = !ok ? tr(this, 'summary.unsaved', 'Not saved yet')
+      : Number(this.bonus) === 1 ? tr(this, 'summary.bonus', 'Counts for bonuses!') : tr(this, 'summary.title', 'Great job!')
     // Saved: [Done] [To phone]. Not saved: [Save again] [To phone] (swipe back still leaves).
     this.doneText = ok ? tr(this, 'summary.done', 'Done') : tr(this, 'summary.retry', 'Save again')
-    if (!ok) this.note = tr(this, 'summary.notSaved', 'Could not save this workout')
-    else if (Number(this.demo) === 1) this.note = tr(this, 'summary.demo', 'Demo workout: no energy kept')
-    else if (Number(this.capsule) === 1) this.note = tr(this, 'summary.capsule', 'Daily capsule! Tap it')
+    if (!ok) this.note = tr(this, 'summary.notSaved', 'Try again, or send it now')
+    else if (this.sent) this.note = tr(this, 'summary.sent', 'Sent to your phone')
+    else if (this.capsuleOn) this.note = tr(this, 'summary.capsule', 'Daily capsule! Tap it')
     else if (Number(this.bonus) !== 1) this.note = tr(this, 'summary.short', 'Bonus needs 10 min + 10 effort')
     else this.note = `${this.unsynced} ${tr(this, 'summary.waiting', 'energy to send')}`
   },
   onShow() {
+    // Back from the capsule or the code: what it asked for may be done now.
+    if (this.id && Number(this.saved) === 1) {
+      loadState().then(state => {
+        const own = state.workouts.filter(x => x.id === this.id)[0]
+        this.unsynced = whole(state.unsynced)
+        this.sent = !!own && !!own.synced
+        if (this.sent || openedCapsule() === this.id) this.capsuleOn = false
+        this.showNote()
+      })
+    }
     // Cheer, pause a moment, cheer again.
     this.stopAnim()
+    if (this.why) { this.frame = '/common/pet/idle0.png'; return }
     const hold = 8
     let i = 0
     animTimer = setInterval(() => {
@@ -114,7 +141,7 @@ export default {
   },
   // Today's daily capsule: open it on its own page (the phone adds the pet when it scans the workout).
   openCapsule() {
-    if (Number(this.capsule) === 1 && this.id) router.push({ uri: 'capsule', params: { id: this.id } })
+    if (this.capsuleOn && this.id) router.push({ uri: 'capsule', params: { id: this.id } })
   },
   // Show this workout as a QR code for the phone (saved or not). Back from there returns here.
   send() {
@@ -131,25 +158,23 @@ export default {
   font-weight: bold;
   margin-top: 10px;
 }
-.pet {
-  width: 190px;
-  height: 190px;
-}
 .note {
   margin-top: 4px;
 }
 .btns {
   margin-top: 4px;
 }
-.half {
-  width: 150px;
-  margin-left: 6px;
-  margin-right: 6px;
+.m-note {
+  margin-top: 8px;
 }
-.ghost {
-  background-color: #f3dde3;
+.t-pet {
+  width: 300px;
+  height: 300px;
 }
-.ghost-text {
-  color: #5b3b45;
+.t-note {
+  margin-top: 10px;
+  width: 440px;
+  lines: 3;
+  text-align: center;
 }
 </style>

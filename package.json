@@ -3,12 +3,15 @@
   "private": true,
   "description": "FitMon: watch app, phone web app and multiplayer API",
   "scripts": {
-    "test": "node --test phone/test/phone.test.js watch/test/rules.test.mjs server/test/api.test.mjs",
+    "test": "node --test phone/test/phone.test.js phone/test/app.test.mjs watch/test/rules.test.mjs watch/test/pages.test.mjs server/test/api.test.mjs",
     "dev:api": "wrangler dev --local",
     "db:create": "wrangler d1 create fitmon",
     "db:local": "wrangler d1 execute fitmon --local --file server/schema.sql",
+    "db:upgrade": "wrangler d1 execute fitmon --remote --file server/upgrade-1.0.sql",
     "db:init": "wrangler d1 execute fitmon --remote --file server/schema.sql",
-    "deploy:api": "wrangler deploy"
+    "deploy:api": "wrangler deploy",
+    "players": "node server/remove-player.mjs",
+    "player:remove": "node server/remove-player.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"

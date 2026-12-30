@@ -157,7 +157,7 @@
   }
   // Where an area is and what it's called, for the online server (OSM stations are only known by position).
   function posOf(src, out) {
-    if (src && isFinite(src.lat) && isFinite(src.lng) && Math.abs(src.lat) <= 90 && Math.abs(src.lng) <= 180) { out.lat = +src.lat; out.lng = +src.lng; }
+    if (src && Number.isFinite(src.lat) && Number.isFinite(src.lng) && Math.abs(src.lat) <= 90 && Math.abs(src.lng) <= 180) { out.lat = src.lat; out.lng = src.lng; }
     if (src && typeof src.title === 'string') out.title = src.title.replace(/[<>&"'`]/g, '').slice(0, 48);
     return out;
   }
@@ -168,7 +168,9 @@
   }
   function cleanRecord(r) {
     var mins = cleanEffort(r.effortByMin);
-    return placeOf(r, { at: int(r.at, 0, 9e15, 0), effortByMin: mins, score: Leaders.bestWindow(mins).score, from: typeof r.from === 'string' ? r.from.slice(0, 40) : '' });
+    var out = placeOf(r, { at: int(r.at, 0, 9e15, 0), effortByMin: mins, score: Leaders.bestWindow(mins).score, from: typeof r.from === 'string' ? r.from.slice(0, 40) : '' });
+    if (typeof r.title === 'string' && r.title) out.title = r.title.replace(/[<>&"'`]/g, '').slice(0, 48); // what you called it when you won it
+    return out;
   }
 
   function level(st) { return Math.floor((st.sta + st.pow + st.spd) / 4); }
@@ -245,6 +247,7 @@
   var SEEN_MAX = 1000; // ~40 KB; older ids are forgotten but seenFloor still refuses them
   var LATE_SYNC_MS = 24 * 3600000; // a workout started in time may sync up to a day later
   var FUTURE_MS = 10 * 60000; // watch and phone clocks may differ a little
+  var CLOCK_MS = 5 * 60000;   // same as server/api.mjs: a watch this far behind still settles a challenge
   function addWorkout(S, w, now) {
     now = now || Date.now();
     var id = typeof w.id === 'string' && w.id ? w.id : '';
@@ -253,14 +256,14 @@
     if (id && (S.seen.some(function (x) { return x.id === id; }) || S.seenOld.indexOf(id) >= 0)) return { entry: null, duel: null, duplicate: true };
     // Older than every workout this phone still remembers: it may or may not have been added before, so it
     // can't be added now. This is not a confirmed duplicate, so the scanner must not say "tap Scanned".
-    if (id && at && at <= S.seenFloor) return { entry: null, duel: null, tooOld: true };
+    if (id && S.seenFloor && at <= S.seenFloor) return { entry: null, duel: null, tooOld: true };
     if (id) {
       // Kept newest start first (not scan order): a late-scanned old workout must be the first forgotten,
       // or the floor would jump past newer workouts that were never scanned.
       var k = 0;
       while (k < S.seen.length && S.seen[k].at > at) k++;
       S.seen.splice(k, 0, { id: id, at: at });
-      while (S.seen.length > SEEN_MAX) S.seenFloor = Math.max(S.seenFloor, S.seen.pop().at);
+      while (S.seen.length > SEEN_MAX) S.seenFloor = Math.max(S.seenFloor, S.seen.pop().at, 1); // 1: a workout dated 0 is old too
     }
     // A demo workout (fake heart rate) never pays. Watch workouts carry exact energy (w.energy, e.g. 12.75):
     // whole points go to the wallet and the rest waits in S.carry, so nothing is lost or made up.
@@ -286,7 +289,7 @@
     var out = { entry: S.feed[0], duel: null, demo: demo, bonus: workoutBonus(S, entry, cleanEffort(w.effortByMin), sec, now, capsule, pool) };
     // It settles the challenge only if it's real, started after Challenge was tapped, before the window
     // closed, not in the future, and carries minute-by-minute effort (older workouts without it don't count).
-    // A workout with no effort at all (resting heart rate) doesn't use up the challenge either.
+    // Otherwise challengeWaits says why, and the challenge stays as it was.
     var c = S.challenge, mins = cleanEffort(w.effortByMin);
     var windowEnd = c ? c.since + Leaders.CHALLENGE_HOURS * 3600000 : 0;
     if (c && now > windowEnd + LATE_SYNC_MS) { S.challenge = null; c = null; }
@@ -294,10 +297,13 @@
     // A test-tool sample only plays a practice duel: no reward, no area, and the challenge stays open.
     // A workout under 10 minutes can't fill a best-10-minute window, so it leaves the challenge open
     // instead of using it up (a short walk to the leader shouldn't cost your attempt).
-    var fits = c && !demo && at >= c.since && at <= windowEnd && at <= now + FUTURE_MS;
-    if (fits && sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = 'short';
-    else if (fits && effort <= 0) out.challengeWaits = 'rest';
-    else if (fits) out.duel = settleChallenge(S, mins, at, !!w.sample || !!c.practice);
+    if (c && !demo) {
+      if (at < c.since - CLOCK_MS) out.challengeWaits = 'early';
+      else if (at > windowEnd) out.challengeWaits = 'late';
+      else if (sec < Leaders.WINDOW_MIN * 60) out.challengeWaits = 'short';
+      else if (effort <= 0) out.challengeWaits = 'rest';
+      else out.duel = settleChallenge(S, mins, at, !!w.sample || !!c.practice);
+    }
     return out;
   }
 
@@ -401,7 +407,8 @@
   function syncAreas(S, list, keep) {
     var next = {};
     (Array.isArray(list) ? list : []).slice(0, AREAS_MAX).forEach(function (a) {
-      if (a && AREA_ID.test(a.id)) next[a.id] = placeOf(a, cleanRecord({ at: a.at, effortByMin: a.effort, from: S.areas[a.id] ? S.areas[a.id].from : '' }));
+      var had = a && S.areas[a.id];
+      if (a && AREA_ID.test(a.id)) next[a.id] = placeOf(a, cleanRecord({ at: a.at, effortByMin: a.effort, from: had ? had.from : '', title: had ? had.title : '' }));
     });
     (keep || []).forEach(function (id) { if (S.areas[id] && !next[id]) next[id] = S.areas[id]; });
     var gone = Object.keys(S.areas).filter(function (id) { return !next[id]; });
@@ -481,6 +488,7 @@
       reward = c.reward;
       S.energy += reward;
       S.areas[c.id] = placeOf(c, { at: at, effortByMin: myEffort.slice(0, 240), score: d.mine.score, from: c.name });
+      if (c.title) S.areas[c.id].title = c.title;
     } else S.leaders.losses++;
     S.challenge = null;
     return { won: d.won, mine: d.mine, theirs: d.theirs, events: d.events, reward: reward, leader: c };

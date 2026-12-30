@@ -1,10 +1,11 @@
 {
   "pet": {"name": "跑跑团"},
-  "home": {"toSend": "能量待同步", "start": "开始运动", "full": "手表快存满：请传到手机", "toSendN": "· {n} 次待传"},
-  "workout": {"finding": "正在测心率…", "noHr": "没有心率：点爱心重试", "finish": "结束", "again": "再点一次", "demo": "演示 ", "demoAsk": "再点一次：演示，不计能量"},
+  "home": {"toSend": "能量待同步", "start": "开始运动", "full": "手表快存满：请传到手机", "toSendN": "· {n} 次待传", "game": "打开手机端游戏 ›", "paused": "已暂停 {t}", "go": "继续", "age": "年龄 {n} ›", "ageAsk": "设置年龄 ›"},
+  "age": {"title": "你的年龄", "max": "最大心率 {n}", "why": "用来算心率区间，只存在手表里", "care": "非医疗用途，不适请立即停止", "ok": "确定"},
+  "workout": {"finding": "正在测心率…", "noHr": "没有心率：请戴紧手表", "finish": "结束", "again": "再点一次", "unkept": "未保存，请勿退出", "unread": "读不到这次运动", "retry": "再试一次"},
   "zone": {"z0": "休息", "z1": "热身", "z2": "燃脂", "z3": "有氧", "z4": "无氧", "z5": "极限"},
-  "summary": {"title": "太棒了！", "done": "完成", "avg": "平均", "notSaved": "这次运动没能保存", "demo": "演示运动：不计能量", "waiting": "点能量待传", "send": "传到手机", "retry": "再存一次", "bonus": "可计入奖励！", "short": "奖励需满10分钟、努力值10", "capsule": "每日扭蛋！点它"},
-  "sync": {"hint": "用手机相机扫码", "sent": "已扫码", "empty": "没有要同步的运动", "demo": "演示：不计能量", "next": "下一个", "again": "已传过", "failed": "没能保存，请再点一次", "old": "这块手表无法显示二维码，请升级手表系统。", "back": "返回", "left": "待传 {n} 个"},
+  "summary": {"title": "太棒了！", "done": "完成", "avg": "平均", "unsaved": "还没保存", "notSaved": "请再存一次，或直接传到手机", "waiting": "点能量待传", "sent": "已传到手机", "send": "传到手机", "retry": "再存一次", "bonus": "可计入奖励！", "short": "奖励需满10分钟、努力值10", "capsule": "每日扭蛋！点它", "tooShort": "时间太短", "tooShortNote": "不到 1 分钟，不记录", "noHr": "没有测到心率", "noHrNote": "没有能量，下次请戴紧手表"},
+  "sync": {"hint": "用手机相机扫码", "sent": "已扫码", "demo": "演示：不计能量", "again": "已传过", "failed": "没能保存，请再点一次", "old": "这块手表无法显示二维码，请升级手表系统。", "back": "返回", "left": "待传 {n} 个", "game": "扫码打开手机端游戏", "gameInfo": "运动后也是这样扫码传能量", "gameOld": "请用手机打开 bohao12.github.io/fitmon"},
   "capsule": {"title": "每日扭蛋！", "tap": "点一下打开", "got": "获得{name}！", "keep": "用燃燃兽扫码收下"},
   "pets": {"mochi": "跑跑团", "kumo": "桃气啵", "kuma": "慢吐司", "kitsu": "豌豆侠", "pistachio": "笑冰冰", "luna": "糖葫双宝", "bao": "笼笼包", "kueh": "层层糕", "yolk": "早安蛋", "taro": "芋圆宝", "ebi": "弹弹虾", "duri": "榴小拳", "kopi": "咖啡仔", "yue": "月团仙"}
 }

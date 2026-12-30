@@ -1,7 +1,9 @@
-/* Shared look for the watch screens: soft cream background, pet in the middle. */
+/* Shared look for the watch screens: soft cream background, pet in the middle.
+   Sizes are for a 480 px wide screen. m- (336 px wide band) and t- (192-212 px bands) classes come from
+   sizeClass in rules.js: pages add {{k}} in front of a class name to pick them. */
 .page {
-  width: 480px;
-  height: 480px;
+  width: 100%;
+  height: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -23,12 +25,16 @@
   margin-right: 6px;
 }
 .small {
-  color: #9a7f88;
+  color: #8f737c;
   font-size: 22px;
 }
+.tiny {
+  color: #8f737c;
+  font-size: 18px;
+}
 .pet {
-  width: 192px;
-  height: 192px;
+  width: 200px;
+  height: 200px;
 }
 .btn {
   width: 210px;
@@ -39,8 +45,99 @@
   align-items: center;
   margin-top: 6px;
 }
+.half {
+  width: 150px;
+  margin-left: 6px;
+  margin-right: 6px;
+}
+.ghost {
+  background-color: #f3dde3;
+}
 .btn-text {
   color: #ffffff;
   font-size: 28px;
   font-weight: bold;
+}
+.ghost-text {
+  color: #5b3b45;
+}
+.title {
+  color: #5b3b45;
+  font-size: 30px;
+  font-weight: bold;
+}
+
+/* 336 x 480 bands */
+.m-row {
+  flex-direction: column;
+}
+.m-icon {
+  width: 46px;
+  height: 46px;
+}
+.m-big {
+  font-size: 50px;
+}
+.m-small {
+  font-size: 30px;
+}
+.m-tiny {
+  font-size: 26px;
+}
+.m-pet {
+  width: 240px;
+  height: 240px;
+}
+.m-btn {
+  width: 300px;
+  height: 82px;
+  border-radius: 41px;
+  margin-top: 10px;
+}
+.m-btn-text {
+  font-size: 38px;
+}
+.m-title {
+  font-size: 40px;
+}
+
+/* 192 x 490 and 212 x 520 bands */
+.t-row {
+  flex-direction: column;
+}
+.t-icon {
+  width: 72px;
+  height: 72px;
+}
+.t-big {
+  font-size: 80px;
+}
+.t-small {
+  font-size: 46px;
+}
+.t-tiny {
+  font-size: 40px;
+}
+.t-line {
+  width: 420px;
+  lines: 2;
+  text-align: center;
+}
+.t-pet {
+  width: 384px;
+  height: 384px;
+}
+.t-btn {
+  width: 420px;
+  height: 130px;
+  border-radius: 65px;
+  margin-top: 16px;
+}
+.t-btn-text {
+  font-size: 58px;
+}
+.t-title {
+  font-size: 60px;
+  width: 460px;
+  text-align: center;
 }

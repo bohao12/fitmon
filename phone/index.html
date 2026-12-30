@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FitMon 燃燃兽</title>
+<meta name="description" content="Work out with your Xiaomi watch, scan its code and grow pixel pets. 戴着小米手表运动，扫码把心率变成能量，养成像素萌宠。">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FitMon 燃燃兽">
+<meta property="og:description" content="Your workouts feed your pets. 用运动养萌宠。">
+<meta property="og:image" content="https://bohao12.github.io/fitmon/og.png">
+<meta property="og:url" content="https://bohao12.github.io/fitmon/">
 <link rel="stylesheet" href="vendor/leaflet.min.css">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
@@ -20,11 +28,12 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 .app{position:relative;width:min(430px,100%);height:100%;background:var(--app);display:flex;flex-direction:column;overflow:hidden}
 @media(min-width:600px){.app{height:calc(100% - 32px);margin-block:16px;border-radius:30px;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}}
 .top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 10px;gap:10px}
-.who{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.who{display:flex;align-items:baseline;gap:3px 8px;flex-wrap:wrap}
 .who b{font:800 26px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;letter-spacing:-.02em}
 .stars{color:#f5b400;font-size:15px;white-space:nowrap}
 .pill{font-size:13px;font-weight:800;background:var(--line);padding:2px 8px;border-radius:99px;white-space:nowrap}
-.wallet{display:flex;gap:6px}
+.wallet{display:flex;gap:6px;flex:none}
+@media(max-width:380px){.who b{font-size:22px}}
 .coin{display:flex;align-items:center;gap:4px;background:#2a1d2b;font-weight:800;padding:6px 11px 6px 8px;border-radius:99px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:15px}
 .coin svg{width:17px;height:17px;flex:none}
 .coin.en{color:var(--sun)}.coin.en svg{fill:var(--sun)}
@@ -65,6 +74,7 @@ h2 small{font:700 13px Nunito,sans-serif;color:var(--soft)}
 .btn.ghost{background:var(--line);color:var(--ink)}.btn.ghost svg{fill:var(--ink)}
 .btn.small{min-height:38px;font-size:14px;margin:0;width:auto;border-radius:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#v-summon .row2 .btn{padding:0 6px;font-size:14px}
 .row2:has(> [hidden]){grid-template-columns:1fr} /* one button left: full width */
 .btn.small.wide{width:100%;margin-top:8px}
 #challenge .row2{margin-top:8px}
@@ -112,8 +122,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .mate b{display:block;font-size:14px}
 .mate small{display:block;font-size:12px;color:var(--soft)}
 .mate .stars{font-size:12px}
-.badge{position:absolute;top:6px;left:6px;background:var(--pink);color:#fff;font-size:11px;font-weight:800;padding:1px 7px;border-radius:99px}
-.rank{position:absolute;top:6px;right:6px;background:var(--violet-ink);color:#fff;font-size:11px;font-weight:800;padding:1px 6px;border-radius:99px}
+.badge{position:absolute;top:5px;left:5px;background:var(--pink);color:#fff;font-size:10px;font-weight:800;padding:1px 5px;border-radius:99px}
+.rank{position:absolute;top:5px;right:5px;background:var(--violet-ink);color:#fff;font-size:10px;font-weight:800;padding:1px 5px;border-radius:99px}
 /* battle ladder */
 .map{height:250px;border-radius:16px;overflow:hidden;margin-bottom:6px;background:var(--line);z-index:0}
 .pin{width:44px;height:44px;border-radius:50%;background:#fff;border:3px solid var(--violet);box-shadow:0 2px 6px rgba(0,0,0,.3);overflow:hidden;display:grid;place-items:center}
@@ -141,6 +151,7 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 /* arena: a wide stage with the pets facing each other; turned sideways on a phone held upright */
 .overlay{position:absolute;inset:0;background:color-mix(in srgb,#14111f 70%,transparent);display:grid;place-items:center;padding:20px;z-index:5}
 .overlay[hidden]{display:none}
+#away{z-index:30}
 .arena-wrap{position:fixed;inset:0;z-index:20;background:var(--app);display:flex;flex-direction:column}
 @media(orientation:portrait){.arena-wrap{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}}
 .arena{position:relative;flex:1;min-height:0;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2))}
@@ -257,6 +268,9 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .reveal h3{font:800 30px/1.05 "M PLUS Rounded 1c",Nunito,sans-serif;margin:12px 0 2px;letter-spacing:-.02em}
 .reveal p{margin:4px 16px;font-size:15px;color:var(--soft)}
 .reveal .row2{padding:0 16px}
+#reveal .reveal{padding-bottom:0}
+#reveal .row2{position:sticky;bottom:0;background:var(--card);padding-bottom:14px} /* in sight, however long the skills are */
+@media(max-height:700px){.reveal .girlbox{height:170px}#v-home:has(#start:not([hidden])) .scene{height:170px}}
 #gain .row2{grid-template-columns:1fr}
 #g-week{font-size:13px}
 .grid10{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:12px}
@@ -271,11 +285,19 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:52px;justify-content:center;font-size:12px;font-weight:800;color:var(--soft);border-radius:14px}
 .tabs svg{width:24px;height:24px;fill:currentColor}
 .tabs button[aria-selected=true]{color:var(--pink)}
-.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;line-height:1.35;padding:8px 16px;border-radius:18px;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:92%;text-align:center;z-index:9}
+.toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#2a1d2b;color:#fff;font-weight:700;font-size:14px;line-height:1.35;padding:8px 16px;border-radius:18px;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:92%;text-align:center;z-index:25}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){.capsule.shake,.arena.shake,.arena.shake-big,.fighter,.skillbtn.ready{animation:none!important}.fx{animation-duration:.01s!important}.glow,.capsule #lid,.bar i,.hp .bar i{transition:none}.pop,.banner{animation-duration:.01s}}
 .bot .real{font-style:normal;font-size:.7em;font-weight:800;color:#fff;background:var(--violet);border-radius:6px;padding:1px 5px;vertical-align:2px}
-.online{margin:6px 0 10px}.online .lost{color:var(--pink);font-weight:700}.online details.top summary{cursor:pointer;font-weight:800;margin:4px 0}.online ol{margin:4px 0 0 1.2em;padding:0}.online li{margin:2px 0}.online li.me{color:var(--ok);font-weight:800}
+.steps{list-style:none;counter-reset:s;margin:0;padding:0}.steps li{counter-increment:s;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:center;padding:7px 0;font-weight:700;font-size:15px}
+.steps li::before{content:counter(s);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--sun);color:#2a1d2b;font-weight:800}
+.steps a,.more a,.online a{color:light-dark(#6446d4,#c9b8ff);font-weight:800}
+.more details{margin:0;border-top:1px solid var(--line)}.more details:first-of-type{border-top:0}.more summary{padding:11px 0;color:var(--ink)}.more summary small{color:var(--soft);font-weight:700;margin-left:6px}.more summary small.due{color:var(--pink)}
+.more ol,.more ul{margin:0 0 12px;padding-left:1.3em}.more li{margin:5px 0}.more details .note{margin:0 0 10px}.more .btn.small{width:100%}
+.more textarea{width:100%;height:76px;margin:10px 0 8px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--app);color:var(--ink);font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
+.links{display:flex;flex-wrap:wrap;gap:4px 16px;border-top:1px solid var(--line);padding-top:12px}
+#welcome p{text-align:left}#welcome .row2{margin-top:12px}
+.online{margin:6px 0 10px}.online .lost{color:var(--pink);font-weight:700}.online .btn.small{margin:0 6px 0 0}.online .btn.join{width:100%;margin:10px 0 2px;min-height:44px}.online.invite{background:color-mix(in srgb,var(--mint) 18%,var(--card));border-radius:14px;padding:10px 12px}.online details.top summary{cursor:pointer;font-weight:800;margin:4px 0}.online ol{margin:4px 0 0 1.2em;padding:0}.online li{margin:2px 0}.online li.me{color:var(--ok);font-weight:800}
 </style>
 </head>
 <body>
@@ -292,6 +314,16 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
     <!-- HOME -->
     <section id="v-home">
       <div class="scene" id="scene-home"><span class="hint">Tap me</span><div class="girl" id="g-home" role="button" tabindex="0" aria-label="Cheer with your partner"></div></div>
+      <div class="card" id="start" hidden>
+        <h2>Three steps to start</h2>
+        <ol class="steps">
+          <li><span><span>Put FitMon on your Xiaomi watch or band.</span> <a id="s-watch" target="_blank" rel="noopener">Get the watch app</a></span></li>
+          <li>Work out with it. Your heart rate turns into energy.</li>
+          <li>Tap “To phone” on the watch and scan its code here.</li>
+        </ol>
+        <p class="note">You start with 240 energy, so you can try the game before your first workout.</p>
+        <button class="btn violet" id="s-summon">Try a summon</button>
+      </div>
       <div class="card">
         <h2>From your watch <small>energy comes from heart-rate zones</small></h2>
         <div class="goals" id="goals"></div>
@@ -303,6 +335,26 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
           <p class="note">Sample workouts pay real energy so the game can be tried without a watch. They're marked “test”.</p></details>
       </div>
       <div class="card"><h2>Stats <small id="power"></small></h2><div id="stats-home"></div></div>
+      <div class="card more" id="more"><h2>More</h2>
+        <details><summary>How to play</summary><ol>
+          <li>Work out with your watch. The harder your heart works, the faster energy grows: up to 3 a minute.</li>
+          <li>Spend energy on new pets (Summon) or on your partner's stats (Train).</li>
+          <li>Beat the bots on the Battle tab. Your skill button glows when it is ready.</li>
+          <li>Go to an area on the map and challenge its leader. Then beat their best 10 minutes with a new workout.</li>
+          <li>Three workout days in one week earn a free summon.</li></ol></details>
+        <details id="m-backup"><summary><span>Back up or move your game</span><small id="bk-when"></small></summary>
+          <p class="note">Your game is kept in this browser only. Clearing the browser deletes it, and some browsers forget sites you haven't opened for a week. A backup brings it back, here or on another phone.</p>
+          <p class="note">Keep the backup private: anyone who has it can play as you.</p>
+          <div class="row2"><button class="btn ghost small" id="bk-copy">Copy backup</button><button class="btn ghost small" id="bk-file">Save as a file</button></div>
+          <textarea id="bk-in" aria-label="Backup text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste a backup here"></textarea>
+          <div class="row2"><button class="btn ghost small" id="bk-load">Restore this text</button><button class="btn ghost small" id="bk-open">Restore a file</button></div>
+          <input type="file" id="bk-pick" accept=".txt,text/plain" hidden></details>
+        <details><summary>Good to know</summary><ul>
+          <li>FitMon is a game, not medical advice. Push only as hard as feels safe for you, and stop if you feel unwell.</li>
+          <li>There is nothing to buy. Energy comes from exercise and from playing, and all summon odds are on the Summon tab.</li>
+          <li>Your exercise data stays on your watch and phone unless you join online play.</li></ul></details>
+        <p class="note links"><a href="privacy.html">Privacy</a><a href="https://github.com/bohao12/fitmon/issues" target="_blank" rel="noopener">Report a problem</a></p>
+      </div>
     </section>
 
     <!-- TRAIN -->
@@ -414,6 +466,17 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
     </div>
   </div>
 
+  <!-- a workout link opened in a browser that has no game yet -->
+  <div class="overlay" id="welcome" hidden>
+    <div class="reveal" role="dialog" aria-labelledby="w-head">
+      <div class="head" id="w-head" style="background:var(--r3)">Welcome to FitMon!</div>
+      <p>Your pets and energy are kept in this browser, so open FitMon in the same one every time.</p>
+      <p id="w-app" hidden><b>This page is open in a browser built into another app, which may forget your game. Copy the link and open it in Safari, Chrome or your phone's own browser.</b></p>
+      <p id="w-link">Already playing in another browser? Copy the link and open it there to add this workout to your game.</p>
+      <div class="row2"><button class="btn ghost" id="w-copy">Copy the link</button><button class="btn" id="w-start">Start here</button></div>
+    </div>
+  </div>
+
   <!-- another tab took over -->
   <div class="overlay" id="away" hidden>
     <div class="reveal" role="dialog" aria-labelledby="away-head">
@@ -463,6 +526,8 @@ summary{cursor:pointer;font-weight:800;color:var(--soft)}
 <script src="game.js"></script>
 <script src="sync.js"></script>
 <script src="config.js"></script>
+<script src="backup.js"></script>
+<script src="names.js"></script>
 <script src="net.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js"></script>

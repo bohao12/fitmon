@@ -1,17 +1,23 @@
 <template>
   <div class="page">
-    <text class="clock">{{time}}</text>
-    <text class="zone" style="color: {{zoneColor}};">{{zoneName}}</text>
-    <image class="pet" src="{{frame}}" />
-    <div class="row">
-      <image class="icon" src="/common/heart.png" @click="toggleDemo" />
-      <text class="big" @click="toggleDemo">{{hrText}}</text>
-      <text class="small">bpm</text>
-      <image class="icon gap" src="/common/bolt.png" />
-      <text class="big">+{{energy}}</text>
-    </div>
-    <div class="btn" @click="finish">
-      <text class="btn-text">{{finishText}}</text>
+    <div class="night">
+      <text class="clock {{k}}clock">{{time}}</text>
+      <text class="zone {{k}}zone" style="color: {{zoneColor}};">{{zoneName}}</text>
+      <image class="pet {{k}}pet" src="{{frame}}" />
+      <div class="row {{k}}row">
+        <div class="row" @click="lookAgain">
+          <image class="icon {{k}}icon" src="/common/heart.png" />
+          <text class="big light {{k}}big">{{hrText}}</text>
+          <text class="small {{k}}small">bpm</text>
+        </div>
+        <div class="row gap {{k}}gap">
+          <image class="icon {{k}}icon" src="/common/bolt.png" />
+          <text class="big light {{k}}big">+{{energy}}</text>
+        </div>
+      </div>
+      <div class="btn {{k}}btn" @click="finish">
+        <text class="btn-text {{k}}btn-text">{{finishText}}</text>
+      </div>
     </div>
   </div>
 </template>
@@ -20,23 +26,30 @@
 import router from '@system.router'
 import health from '@service.health'
 import brightness from '@system.brightness'
-import vibrator from '@system.vibrator'
 import {
-  ZONES, FRAME_COUNT, HR_FRESH_MS, readHr, clock, whole,
-  createSession, tickSession, energyOf, elapsedSec, finishSession, saveWorkout, MAX_SESSION_SEC, bonusReady
+  ZONES, FRAME_COUNT, HR_FRESH_MS, KEEP_EVERY_MS, MAX_SESSION_SEC, readHr, clock, whole, maxHrFor,
+  createSession, tickSession, energyOf, elapsedSec, loadState, takeLeft, saveLive, endWorkout
 } from '../common/game.js'
+import { fit, buzz } from '../common/device.js'
 import { tr } from '../common/text.js'
 
-const HEART_RATE = 0 // data type used by the sample's health page
+const HEART_RATE = 0 // data type used by Xiaomi's sample health page
 
 // One live session at a time. Every callback checks it still belongs to the current session,
 // so a second page instance can't reset or end the first one by accident.
 let session = null
 let timers = null
+let opening = null // between opening the page and the first second: the age or the left workout is being read
+const KEEP_AGAIN_MS = 10000 // after a failed write, try again this soon
 let saving = false // between Finish and the Summary page: Back is blocked so the save can't land on another page
 
 export default {
+  protected: {
+    resume: 0, // 1: go on with the workout that was left running
+    age: 0 // from the age page, in case the watch couldn't store it
+  },
   private: {
+    k: '',
     frame: '/common/pet/run0.png',
     hr: 0,
     lastHrAt: 0,
@@ -46,41 +59,75 @@ export default {
     time: '00:00',
     energy: 0,
     finishText: 'Finish',
-    demo: false,
-    askDemo: 0,
+    keptMs: 0, // workout time of the last copy that was written down
+    triedMs: 0, // and of the last try
+    unkept: false, // the last try failed
+    stuck: false, // the workout to go on with couldn't be read: the button tries again
     L: null
   },
 
   onInit() {
+    fit(this)
     const z = ZONES.map((x, i) => tr(this, 'zone.z' + i, x.name))
     this.L = {
-      zones: z, finding: tr(this, 'workout.finding', 'Finding heart rate...'), noHr: tr(this, 'workout.noHr', 'No heart rate: tap the heart'),
-      finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'), demo: tr(this, 'workout.demo', 'DEMO '),
-      demoAsk: tr(this, 'workout.demoAsk', 'Tap again for demo (no energy)')
+      zones: z, finding: tr(this, 'workout.finding', 'Finding heart rate...'), noHr: tr(this, 'workout.noHr', 'No heart rate: wear it snugly'),
+      finish: tr(this, 'workout.finish', 'Finish'), again: tr(this, 'workout.again', 'Tap again'),
+      unkept: tr(this, 'workout.unkept', 'Not saved: keep FitMon open'),
+      unread: tr(this, 'workout.unread', 'Could not open your workout'), retry: tr(this, 'workout.retry', 'Try again')
     }
-    this.askDemo = 0 // time of the first heart tap; a second tap soon after switches to demo
     this.zoneName = this.L.finding
     this.finishText = this.L.finish
   },
 
   onReady() {
     if (session) this.stopTimers()
-    const now = Date.now()
-    session = createSession(now)
-    const mine = session
-    timers = { anim: null, tick: null, poll: null, confirm: null, animName: '', animFps: 0, animIndex: 0, session: mine }
+    const mine = opening = {}
+    const then = fn => x => { if (opening === mine) { opening = null; fn(x) } } // unless the page is gone already
+    if (Number(this.resume) === 1) takeLeft(Date.now()).then(then(r => this.goOn(r)))
+    else loadState().then(state => createSession(Date.now(), maxHrFor(Number(this.age) || state.age))).then(then(s => this.begin(s)))
+  },
+
+  // Continue: never a new workout in place of the one that was left.
+  goOn(r) {
+    this.stuck = !r.ok
+    if (r.left) { this.zoneName = this.L.finding; this.finishText = this.L.finish; this.begin(r.left) }
+    else if (r.ok) router.back() // it ran out meanwhile and is saved now: Home shows it
+    else { this.time = '--:--'; this.zoneName = this.L.unread; this.finishText = this.L.retry }
+  },
+
+  begin(s) {
+    session = s
+    s.lastTick = Date.now() // time away from the app isn't workout time
+    timers = { anim: null, tick: null, poll: null, confirm: null, animName: '', animFps: 0, animIndex: 0, session: s }
     // A workout screen that sleeps stops counting, so keep it on until Finish.
     try { brightness.setKeepScreenOn({ keepScreenOn: true }) } catch (e) { /* ignore */ }
-    this.startHr(mine)
-    this.setAnim('run', 6)
-    timers.tick = setInterval(() => this.tick(mine), 1000)
+    this.time = clock(elapsedSec(s))
+    this.energy = whole(energyOf(s.zoneMs))
+    this.keptMs = s.elapsedMs
+    this.keep(s)
+    this.startHr(s)
+    this.setAnim(ZONES[1].anim, ZONES[1].fps)
+    timers.tick = setInterval(() => this.tick(s), 1000)
   },
 
+  // Write the workout down as it goes: the crown, a call or an empty battery then costs seconds, not the workout.
+  keep(s) {
+    const at = this.triedMs = s.elapsedMs
+    saveLive(s).catch(() => false).then(ok => {
+      if (ok) this.keptMs = Math.max(this.keptMs, at)
+      this.unkept = !ok
+    })
+  },
+  onHide() { if (session && timers && timers.session === session) this.keep(session) },
   onDestroy() {
-    if (timers && timers.session === session) this.stopTimers()
+    opening = null
+    if (!session || !timers || timers.session !== session) return
+    this.keep(session)
+    this.stopTimers()
+    session = null
   },
 
-  // Swiping back works like the Finish button (needs a second tap to confirm).
+  // Swiping back works like the Finish button (needs a second swipe or tap to confirm).
   onBackPress() {
     if (saving) return true
     if (!session) return false // nothing running: let the system go back
@@ -92,15 +139,16 @@ export default {
     this.subscribe(mine)
     // Also poll, in case the subscription is slow to fire.
     timers.poll = setInterval(() => {
-      if (this.demo || mine !== session) return
+      if (mine !== session) return
       try {
         const v = readHr(health.getHr())
         if (v) this.onHr(mine, v)
       } catch (e) { /* not available on this watch */ }
     }, 2000)
   },
+  // Subscribe without unsubscribing first: Xiaomi's health module keeps the old handle after an unsubscribe,
+  // so an extra round of that is only a risk. Subscribing again just swaps the callback.
   subscribe(mine) {
-    try { health.unsubscribeSample({ dataType: HEART_RATE }) } catch (e) { /* not subscribed yet */ }
     try {
       health.subscribeSample({
         dataType: HEART_RATE,
@@ -111,67 +159,36 @@ export default {
       console.log(`[FitMon] subscribeSample threw: ${e}`)
     }
   },
+  // Tap the heart: look for the heart rate again.
+  lookAgain() { if (session) this.subscribe(session) },
 
   onHr(mine, v) {
-    if (!v || this.demo || mine !== session) return
+    if (!v || mine !== session) return
     this.hr = v
     this.hrText = String(v)
     this.lastHrAt = Date.now()
   },
 
-  // Tap the heart: fake a heart rate so the prototype can be tried at a desk.
-  // Once used, the workout is marked as a demo and earns no real energy.
-  // Tap the heart: look for the heart rate again (one tap never gives up the real reading).
-  // Tap it again within 3 s: fake a heart rate so the prototype can be tried at a desk. Once used,
-  // the workout is marked as a demo and earns no real energy. While in demo, a tap turns the fake off.
-  toggleDemo() {
-    const mine = session
-    if (!mine) return
-    if (this.demo) { this.demo = false; this.hr = 0; this.hrText = '--'; this.lastHrAt = 0; return }
-    const now = Date.now()
-    if (this.askDemo && now - this.askDemo < 3000) {
-      this.askDemo = 0
-      this.demo = true
-      mine.demo = true
-      return
-    }
-    this.askDemo = now
-    this.subscribe(mine)
-    this.zoneName = this.L.demoAsk
-    this.zoneColor = '#9a7f88'
-  },
-
   tick(mine) {
     if (mine !== session) return
     const now = Date.now()
-    let sec = elapsedSec(mine)
-
-    if (this.demo) {
-      this.hr = Math.round(130 + 40 * Math.sin(sec / 20) + Math.random() * 6 - 3)
-      this.hrText = String(this.hr)
-      this.lastHrAt = now
-    }
-
     // A reading from the "future" (the watch time was set back) is stale, not fresh.
     const fresh = this.lastHrAt && now >= this.lastHrAt && now - this.lastHrAt < HR_FRESH_MS
     const hr = fresh ? this.hr : 0
     const before = mine.peakZone
     const z = tickSession(mine, now, hr)
-    sec = elapsedSec(mine)
-    const asking = this.askDemo && now - this.askDemo < 3000
-    if (!asking) this.askDemo = 0
+    const sec = elapsedSec(mine)
     if (hr) {
-      this.zoneName = (mine.demo ? this.L.demo : '') + this.L.zones[z]
+      this.zoneName = this.L.zones[z]
       this.zoneColor = ZONES[z].color
-      if (z > before && z >= 2) vibrator.vibrate({ mode: 'short' })
+      if (z > before && z >= 2) buzz('short')
     } else {
       this.hrText = '--'
-      this.zoneName = asking ? this.L.demoAsk : sec >= 8 ? this.L.noHr : this.L.finding
+      this.zoneName = sec >= 8 ? this.L.noHr : this.L.finding
       this.zoneColor = '#9a7f88'
     }
-    // A demo keeps nothing, so it counts nothing either.
-    this.energy = mine.demo ? 0 : whole(energyOf(mine.zoneMs))
-
+    if (this.unkept && sec % 6 < 3) { this.zoneName = this.L.unkept; this.zoneColor = '#ff9f43' }
+    this.energy = whole(energyOf(mine.zoneMs))
     this.time = clock(sec)
 
     // The pet's animation follows your effort; while waiting for a reading it jogs gently.
@@ -179,6 +196,7 @@ export default {
     this.setAnim(look.anim, look.fps)
     // Left running for half a day: finish it, so it still fits what the phone accepts.
     if (sec >= MAX_SESSION_SEC) this.end()
+    else if ((this.unkept || mine.elapsedMs - this.keptMs >= KEEP_EVERY_MS) && mine.elapsedMs - this.triedMs >= KEEP_AGAIN_MS) this.keep(mine)
   },
 
   setAnim(name, fps) {
@@ -195,6 +213,7 @@ export default {
   },
 
   finish() {
+    if (this.stuck && !session) { if (!opening) this.onReady(); return }
     if (!session) return
     if (this.finishText === this.L.finish) {
       this.finishText = this.L.again
@@ -207,28 +226,13 @@ export default {
   end() {
     const mine = session
     if (!mine) return
-    const now = Date.now()
-    tickSession(mine, now, 0) // close the session at this moment without crediting more time
-    const w = finishSession(mine, now)
+    tickSession(mine, Date.now(), 0) // close the session at this moment without crediting more time
     this.stopTimers()
     session = null
     saving = true
-    saveWorkout(w).then(res => {
+    endWorkout(mine).then(params => {
       saving = false
-      router.replace({
-        uri: 'summary',
-        params: {
-          energy: w.demo ? 0 : whole(w.energy),
-          bonus: bonusReady(w) ? 1 : 0,
-          capsule: w.capsule ? 1 : 0, // set by addWorkout during the save (also when the save failed)
-          time: clock(w.sec),
-          avgHr: w.avgHr,
-          unsynced: whole(res.state.unsynced),
-          demo: w.demo ? 1 : 0,
-          saved: res.ok ? 1 : 0,
-          id: w.id
-        }
-      })
+      router.replace({ uri: 'summary', params })
     })
   },
 
@@ -246,22 +250,54 @@ export default {
 
 <style>
 @import '../common/pet.css';
+/* Black while recording: the screen stays on the whole workout, and black pixels use no power on these screens.
+   It's a layer inside .page because some systems don't paint the background of a page's outermost element. */
+.night {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #000000;
+}
+.light {
+  color: #fff4ee;
+}
 .clock {
-  color: #5b3b45;
-  font-size: 30px;
+  color: #fff4ee;
+  font-size: 34px;
   font-weight: bold;
   margin-top: 8px;
 }
-.zone {
-  font-size: 22px;
-  font-weight: bold;
-  height: 30px;
+.m-clock {
+  font-size: 52px;
 }
-.pet {
-  width: 200px;
-  height: 200px;
+.t-clock {
+  font-size: 84px;
+}
+.zone {
+  font-size: 24px;
+  font-weight: bold;
+  height: 32px;
+}
+.m-zone {
+  font-size: 32px;
+  height: 44px;
+}
+.t-zone {
+  font-size: 48px;
+  height: 130px;
+  width: 440px;
+  lines: 2;
+  text-align: center;
 }
 .gap {
   margin-left: 20px;
+}
+.m-gap {
+  margin-left: 0px;
+}
+.t-gap {
+  margin-left: 0px;
 }
 </style>

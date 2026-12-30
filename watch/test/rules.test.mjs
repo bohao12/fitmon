@@ -20,6 +20,9 @@ test('readHr prefers named heart-rate fields and ignores unrelated numbers', () 
   assert.equal(readHr({ sampleRate: 150 }), 0)
   assert.equal(readHr({ metadata: { value: 160 } }), 0)
   assert.equal(readHr({ data: { value: 160 } }), 160)
+  // A list of readings: the newest usable one.
+  assert.equal(readHr({ samples: [{ hr: 118 }, { hr: 120 }, { hr: 0 }] }), 120)
+  assert.equal(readHr({ data: [{ quality: 95 }] }), 0)
 })
 
 test('energy per zone: 60 one-second ticks in zone 4 earn exactly 3', () => {
@@ -43,11 +46,10 @@ test('no heart rate earns nothing but still moves the clock', () => {
   assert.equal(s.zoneMs[3], 1000)
 })
 
-test('demo workouts are saved but add no energy', () => {
+test('demo workouts saved by older versions add no energy', () => {
   const s = createSession(0)
-  s.demo = true
   for (let t = 1; t <= 120; t++) tickSession(s, t * 1000, hrIn(3))
-  const st = addWorkout({ unsynced: 0, workouts: [] }, finishSession(s, 120000))
+  const st = addWorkout({ unsynced: 0, workouts: [] }, { ...finishSession(s), demo: true })
   assert.equal(st.unsynced, 0)
   assert.equal(st.workouts.length, 1)
   assert.equal(st.workouts[0].demo, true)
@@ -64,7 +66,7 @@ test('fractions carry over: two half-energy workouts make one', () => {
 })
 
 test('saved state survives bad shapes; workouts waiting for the phone are never dropped to make room', () => {
-  assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [], capsuleDay: '' })
+  assert.deepEqual(normalizeState({ workouts: 'x', unsynced: -1 }), { unsynced: 0, workouts: [], capsuleDay: '', age: 0 })
   let st = null
   for (let i = 0; i < MAX_WORKOUTS + 5; i++) st = addWorkout(st, { id: 'w' + i, energy: 1, demo: false })
   assert.equal(st.workouts.length, MAX_WORKOUTS + 5)
@@ -250,4 +252,81 @@ test('daily capsule: the first bonus workout of the day carries it, and the QR s
   const n = { 1: 0, 2: 0, 3: 0 }
   for (let i = 0; i < 20000; i++) n[R.capsulePet('id' + i).rarity]++
   assert.ok(Math.abs(n[3] / 20000 - 0.05) < 0.01 && Math.abs(n[2] / 20000 - 0.25) < 0.02)
+})
+
+// ---- age, running workouts, workouts too small to keep ----
+test('heart-rate zones follow your age', async () => {
+  const R = await import('../src/common/rules.js')
+  assert.equal(R.maxHrFor(22), 198)
+  assert.equal(R.maxHrFor(60), 160)
+  assert.equal(R.zoneFor(130, R.maxHrFor(22)), 2) // 66% at 22
+  assert.equal(R.zoneFor(130, R.maxHrFor(60)), 4) // 81% at 60
+  const s = R.createSession(0, R.maxHrFor(60))
+  for (let t = 1; t <= 60; t++) R.tickSession(s, t * 1000, 130)
+  assert.equal(R.finishSession(s).energy, 3)
+})
+
+test('the saved age survives, and nonsense counts as not set', async () => {
+  const R = await import('../src/common/rules.js')
+  assert.equal(R.normalizeState({ age: 41 }).age, 41)
+  for (const bad of [undefined, null, 'x', 3, 200, NaN, 30.5]) assert.equal(R.normalizeState({ age: bad }).age, 0, String(bad))
+  assert.equal(R.addWorkout({ age: 41 }, { id: 'a', energy: 1 }).age, 41)
+  assert.equal(R.markSynced({ age: 41 }, 'a').age, 41)
+  assert.equal(R.maxHrFor(0), R.maxHrFor(R.START_AGE)) // not set: the age page's starting value
+})
+
+test('a workout has one id from start to finish', async () => {
+  const R = await import('../src/common/rules.js')
+  const s = R.createSession(1_700_000_000_000)
+  assert.ok(s.id)
+  assert.equal(R.finishSession(s).id, s.id)
+  assert.equal(R.finishSession(s).id, s.id)
+  assert.notEqual(R.createSession(1_700_000_000_000).id, s.id)
+})
+
+test('a stored running workout comes back whole, and broken ones are ignored', async () => {
+  const R = await import('../src/common/rules.js')
+  const s = R.createSession(1000, 180)
+  for (let t = 1; t <= 90; t++) R.tickSession(s, 1000 + t * 1000, 150)
+  const back = R.reviveSession(JSON.parse(JSON.stringify(s)))
+  assert.deepEqual(back, s)
+  for (const bad of [null, 5, 'x', [], {}, { id: 'a' }, { ...s, zoneMs: 3 }, { ...s, elapsedMs: 'x' }, { ...s, id: '' }]) assert.equal(R.reviveSession(bad), null)
+})
+
+test('a left workout can be continued for 10 minutes', async () => {
+  const R = await import('../src/common/rules.js')
+  const s = R.createSession(0)
+  R.tickSession(s, 1000, 150)
+  assert.equal(R.canResume(s, 1000 + 5 * 60000), true)
+  assert.equal(R.canResume(s, 1000 + 10 * 60000), true)
+  assert.equal(R.canResume(s, 1000 + 10 * 60000 + 1), false)
+})
+
+test('only workouts of a minute or more with a heart rate are worth keeping', async () => {
+  const R = await import('../src/common/rules.js')
+  assert.equal(R.whyNotKept({ sec: 59, avgHr: 140 }), 'short')
+  assert.equal(R.whyNotKept({ sec: 60, avgHr: 140 }), '')
+  assert.equal(R.whyNotKept({ sec: 900, avgHr: 0 }), 'nohr')
+})
+
+test('the pet never animates faster than 10 frames a second (battery)', () => {
+  assert.ok(ZONES.every(z => z.fps <= 10), ZONES.map(z => z.fps).join())
+  const run = ZONES.filter(z => z.anim === 'run').map(z => z.fps)
+  assert.ok(run.every((f, i) => !i || f > run[i - 1]), 'still faster the harder you work')
+})
+
+test('layout size follows the real screen: round and square watches, the wide band, the narrow bands', async () => {
+  const R = await import('../src/common/rules.js')
+  assert.equal(R.sizeClass({ screenWidth: 466, screenHeight: 466 }), '')
+  assert.equal(R.sizeClass({ screenWidth: 432, screenHeight: 514 }), '')
+  assert.equal(R.sizeClass({ screenWidth: 336, screenHeight: 480 }), 'm-')
+  assert.equal(R.sizeClass({ screenWidth: 192, screenHeight: 490 }), 't-')
+  assert.equal(R.sizeClass({ screenWidth: 212, screenHeight: 520 }), 't-')
+  assert.equal(R.sizeClass(null), '')
+})
+
+test('empty workouts saved by older versions (no heart rate, no energy) do not wait for the phone', () => {
+  const empty = { id: 'e1', at: 1, sec: 12, avgHr: 0, energy: 0, effortByMin: [] }
+  const rest = { id: 'r1', at: 2, sec: 900, avgHr: 80, energy: 0, effortByMin: [] } // calm but real: still sent
+  assert.deepEqual(pendingWorkouts({ workouts: [empty, rest] }).map(w => w.id), ['r1'])
 })

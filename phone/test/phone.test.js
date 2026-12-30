@@ -313,7 +313,7 @@ test('game: leader challenge needs you nearby and a fresh workout that beats the
   assert.equal(Game.startChallenge(S, L, { now: t0 }).reason, 'far');
   assert.equal(Game.startChallenge(S, L, { here: true, now: t0 }).ok, true);
   // a workout from before the challenge does not count
-  const old = Game.addWorkout(S, { at: t0 - 1000, e: 5, effortByMin: Array(20).fill(5) }, t0 + 1000);
+  const old = Game.addWorkout(S, { at: t0 - 10 * 60000, e: 5, effortByMin: Array(20).fill(5) }, t0 + 1000);
   assert.equal(old.duel, null);
   assert.ok(S.challenge);
   // a weak fresh workout loses and closes the challenge
@@ -821,4 +821,178 @@ test('every pet has skills, starting stats, a capsule slot, Chinese text and a w
     assert.equal(Lines.attack[p.kind].length, 3, p.kind + ' shouts');
     assert.ok(fs.existsSync(path.join(__dirname, '..', '..', 'watch', 'src', 'common', 'pets', p.id + '.png')), p.id + ' watch picture');
   }
+});
+
+test('a challenge allows for a watch clock a few minutes behind the phone, like the server does', () => {
+  const S = Game.newSave(), t0 = Date.now(), L = Leaders.leadersNear(1.2966, 103.7764)[0];
+  Game.startChallenge(S, L, { here: true, now: t0 });
+  // Started a minute after tapping Challenge, on a watch that is three minutes slow.
+  const r = Game.addWorkout(S, Object.assign(workoutAt(t0 - 2 * 60000, 12, 5, 'qslow'), { sec: 720 }), t0 + 15 * 60000);
+  assert.ok(r.duel, 'it settles the challenge');
+  assert.equal(r.duel.won, true);
+});
+
+test('a workout outside the challenge window says why it did not count', () => {
+  const S = Game.newSave(), t0 = Date.now() - 5 * 3600000, L = Leaders.leadersNear(1.2966, 103.7764)[0];
+  Game.startChallenge(S, L, { here: true, now: t0 });
+  const early = Game.addWorkout(S, Object.assign(workoutAt(t0 - 3600000, 12, 5, 'qearly'), { sec: 720 }), t0 + 60000);
+  assert.equal(early.duel, null); assert.equal(early.challengeWaits, 'early');
+  const late = Game.addWorkout(S, Object.assign(workoutAt(t0 + 4 * 3600000, 12, 5, 'qlate'), { sec: 720 }), t0 + 5 * 3600000);
+  assert.equal(late.duel, null); assert.equal(late.challengeWaits, 'late');
+  assert.ok(S.challenge, 'a workout started in time can still arrive');
+});
+
+// Every English sentence the screens can show, taken from the source itself.
+function phoneTexts() {
+  const fs = require('fs'), path = require('path'), read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const out = new Set(), js = read('app.js');
+  for (const m of js.matchAll(/(?<![\w$.])t\(/g)) {
+    // The first argument only: up to its comma or closing bracket, with the string literals inside it.
+    let i = m.index + 2, depth = 0, lits = [], quoted = false;
+    for (; i < js.length; i++) {
+      const c = js[i];
+      if (c === "'" || c === '"') {
+        let k = i + 1, text = '';
+        while (js[k] !== c) { if (js[k] === '\\') k++; text += js[k++]; }
+        // x === 'max' is a condition and x + ', {time}' half a sentence: neither is a text of its own
+        if (!/([=!]==|\+)\s*$/.test(js.slice(m.index, i))) lits.push(text);
+        i = k; quoted = true; continue;
+      }
+      if (c === '(' || c === '[') depth++;
+      if (c === ')' || c === ']') { if (!depth) break; depth--; }
+      if (c === ',' && !depth) break;
+    }
+    if (quoted) lits.forEach(x => out.add(x));
+  }
+  const html = read('index.html').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->|<svg[\s\S]*?<\/svg>/g, '<x>');
+  for (const m of html.slice(html.indexOf('<body')).matchAll(/>([^<>]+)</g)) out.add(m[1].replace(/&amp;/g, '&').trim());
+  for (const m of html.matchAll(/(?:title|aria-label|placeholder)="([^"]+)"/g)) out.add(m[1]);
+  // Names and numbers that are the same in every language, and placeholders the app fills before showing them.
+  const same = /^(|Tri|Bot|VS|中|FitMon.*|Lv 6|[\d\s+×★☆.·:/-]*)$/;
+  return [...out].filter(x => !same.test(x));
+}
+test('every text on the phone has a Chinese version', () => {
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  const w = { localStorage: { getItem: () => 'zh' }, navigator: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8'), w);
+  const texts = phoneTexts();
+  assert.ok(texts.length > 200, 'found the texts: ' + texts.length);
+  assert.deepEqual(texts.filter(x => w.PulseI18n.ZH[x] == null), []);
+});
+
+test('the offline cache lists exactly the files of the site', () => {
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+  const files = /const FILES = (\[[\s\S]*?\]);/.exec(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'));
+  const listed = Function('return ' + files[1])();
+  const all = [];
+  (function walk(dir) {
+    for (const f of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      if (f.isDirectory()) { if (f.name !== 'test') walk(dir + f.name + '/'); } else all.push(dir + f.name);
+    }
+  })('');
+  // Left out on purpose: the page itself is './', the worker, pictures only other sites show, licence texts.
+  const skip = f => f === 'index.html' || f === 'sw.js' || f === 'og.png' || /\.txt$/.test(f);
+  assert.deepEqual(listed.slice().sort(), ['./'].concat(all.filter(f => !skip(f))).sort());
+});
+
+test('every script and picture the page asks for exists, and links to it show a title and picture', () => {
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+  for (const page of ['index.html', 'privacy.html']) {
+    const html = fs.readFileSync(path.join(root, page), 'utf8');
+    const refs = [...html.matchAll(/(?:src|href)="([^"#]+)"/g)].map(m => m[1]).filter(u => !/^(https?:|data:)/.test(u) && u !== './');
+    for (const u of refs) assert.ok(fs.existsSync(path.join(root, u)), page + ' asks for ' + u);
+  }
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /<meta name="description" content="[^"]{50,}"/);
+  assert.match(html, /<link rel="icon"/);
+  for (const p of ['og:title', 'og:description', 'og:image']) assert.ok(html.includes('property="' + p + '"'), p);
+  assert.ok(fs.existsSync(path.join(root, 'og.png')));
+});
+
+const Backup = require('../backup.js');
+test('a backup keeps the game and the online account, and survives being pasted with line breaks', () => {
+  const save = Game.newSave(); save.energy = 555;
+  const online = { player: { id: 'a'.repeat(16), token: 'b'.repeat(64), pub: 'c'.repeat(12), name: '#0.1.42' }, claims: [], seen: 12 };
+  const text = Backup.make({ save, online, at: 1766500000000 });
+  assert.match(text, /^FM1\.[A-Za-z0-9_-]+\.[a-z0-9]+$/);
+  const r = Backup.read(' ' + text.replace(/(.{60})/g, '$1\r\n') + '\n');
+  assert.equal(r.ok, true); assert.equal(r.at, 1766500000000);
+  assert.deepEqual(r.save, JSON.parse(JSON.stringify(save))); assert.deepEqual(r.online, online);
+  // Chinese station names come back whole.
+  save.areas = { x: { title: '金文泰 🏃' } };
+  assert.equal(Backup.read(Backup.make({ save, online: null, at: 1 })).save.areas.x.title, '金文泰 🏃');
+});
+
+test('a wrong, cut or edited backup is refused, never half used', () => {
+  const text = Backup.make({ save: Game.newSave(), online: null, at: 5 });
+  assert.equal(Backup.read('').reason, 'format');
+  assert.equal(Backup.read('hello').reason, 'format');
+  assert.equal(Backup.read('FM2.abc.def').reason, 'version');
+  assert.equal(Backup.read(text.slice(0, -4)).reason, 'check');
+  assert.equal(Backup.read(text.slice(0, 80)).reason, 'check');
+  assert.equal(Backup.read(text.replace(/^FM1\.(.{10})./, (m, a) => 'FM1.' + a + (m.slice(-1) === 'A' ? 'B' : 'A'))).reason, 'check');
+  // A code that is whole but holds no game.
+  assert.equal(Backup.read(Backup.make({ save: { hi: 1 }, online: null, at: 5 })).reason, 'format');
+  // A broken online account is left out; the game still comes back.
+  assert.equal(Backup.read(Backup.make({ save: Game.newSave(), online: { player: { id: 'x', token: 'y' } }, at: 5 })).online, null);
+});
+
+test('Second Lap saves Tri from any knockout, even at 1 HP, and is not spent on a hit that cannot knock out', () => {
+  const st = (sta, pow, spd) => ({ sta, pow, spd });
+  let landed = 0;
+  for (let seed = 1; seed < 20; seed++) {
+    const b = Battle.createBattle({ pet: 'mochi', stats: st(10, 10, 1) }, { pet: 'kuma', stats: st(10, 20, 50) }, seed);
+    b.f[0].hp = 1; b.f[1].next = 0; b.f[0].next = 100;
+    if (Battle.step(b, true).dodged) continue;
+    landed++;
+    assert.equal(b.f[0].hp, 1); assert.equal(b.f[0].lapUsed, true);
+  }
+  assert.ok(landed > 0);
+  // Duri's spikes never knock out, so they don't use it up.
+  const c = Battle.createBattle({ pet: 'mochi', stats: st(1, 200, 1) }, { pet: 'duri', stats: st(200, 1, 1) }, 42);
+  c.f[0].hp = 3; c.f[0].next = 0; c.f[1].next = 100;
+  Battle.step(c, true);
+  assert.equal(c.f[0].hp, 1); assert.ok(!c.f[0].lapUsed);
+});
+
+test('a workout dated 0 (the watch lost its clock) pays once, not every time', () => {
+  const S = Game.newSave(), now = 1.9e12, zero = { id: 'z', at: 0, min: 10, energy: 30, effortByMin: Array(10).fill(4) };
+  for (let i = 0; i < Game.SEEN_MAX; i++) S.seen.push({ id: 'q' + i, at: now - (i + 1) * 60000 });
+  assert.ok(Game.addWorkout(S, zero, now).entry);
+  const after = S.energy;
+  for (let i = 0; i < 3; i++) assert.equal(Game.addWorkout(S, zero, now).entry, null);
+  assert.equal(S.energy, after);
+});
+
+test('a challenge without a position stays without one', () => {
+  const near = Leaders.leadersNear(1.3331, 103.7423)[0], S = Game.newSave();
+  Game.startChallenge(S, near, { here: true, now: Date.now() });
+  for (const v of [null, '', '1.3', []]) {
+    const raw = JSON.parse(JSON.stringify(S)); raw.challenge.lat = raw.challenge.lng = v;
+    const c = Game.sanitize(raw).challenge;
+    assert.deepEqual([c.lat, c.lng], [undefined, undefined]);
+  }
+});
+
+test('the published page asks for its own version of every file, and the worker knows each file by its hash', async () => {
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+  const { buildSite } = await import('../../site.mjs');
+  const made = buildSite(f => fs.readFileSync(path.join(root, f)), 'abc123'), html = made['index.html'].toString(), sw = made['sw.js'].toString();
+  const refs = [...html.matchAll(/<script src="([^"]+)"|<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1] || m[2]).filter(u => !/^https?:/.test(u));
+  assert.ok(refs.length > 10); assert.deepEqual(refs.filter(u => !u.endsWith('?v=abc123')), []);
+  const hashes = JSON.parse(/const HASHES = (\{.*\});/.exec(sw)[1]), sha = b => require('crypto').createHash('sha256').update(b).digest('hex');
+  assert.equal(hashes['./'], sha(made['index.html'])); assert.equal(hashes['app.js'], sha(fs.readFileSync(path.join(root, 'app.js'))));
+  assert.match(sw, /VERSION = 'abc123'/);
+});
+
+test('tapping the skill as soon as the button lights up is as good as Auto, for every pet', () => {
+  ROSTER.forEach(p => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const me = { sta: 14, pow: 14, spd: 14, pet: p.id }, foe = { sta: 14, pow: 14, spd: 14, pet: seed % 2 ? 'mochi' : 'kitsu' };
+      const b = Battle.createBattle(me, foe, seed, { manual: true });
+      while (!b.over) { if (Battle.skillReady(b)) Battle.fireSkill(b); Battle.step(b, false); }
+      const auto = Battle.runToEnd(Battle.createBattle(me, foe, seed, { manual: true }));
+      assert.deepEqual([b.winner, b.actions], [auto[auto.length - 1].winner, auto.length], p.id + ' ' + seed);
+    }
+  });
 });

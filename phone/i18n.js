@@ -63,6 +63,8 @@
     'Test: pretend I\'m there': '测试：假装我在现场', 'Bot ladder': '练习赛',
     'Practice here. Pets fight on their own with their trained stats; you fire the special skill when its meter is full (or switch on Auto). Beat a bot to unlock the next one; the first win gives energy.':
       '在这里练习。萌宠会用训练出的属性自动战斗；技能条满了就点技能（或者打开自动）。打赢一个才能解锁下一个，首胜有能量奖励。',
+    'Pets attack on their own with their trained stats. Tap the skill button when the skill meter is full, or turn on Auto. Each first win earns energy and unlocks the next bot.':
+      '萌宠会用训练出的属性自动战斗。技能条满了就点技能，或者打开“自动”。每个对手首胜都有能量奖励，并解锁下一个。',
     '{w} W · {l} L': '{w} 胜 · {l} 负', '{a} led · {w} W · {l} L': '占领 {a} · {w} 胜 · {l} 负',
     'Locked': '未解锁', 'Fight': '再战', 'Battle!': '开战！', '{title} · total stats {p}': '{title} · 总属性 {p}', 'win ~{p}': '胜率约 {p}',
     'beaten': '已击败', 'first win +{n} energy': '首胜 +{n} 能量', 'Beat the previous bot first.': '先打赢上一个机器人。',
@@ -129,7 +131,7 @@
     'This workout is too old to add again. You can tap Scanned on your watch.': '这次运动太旧了，不能再添加。可以在手表上点“已扫码”。',
     'Already on this phone. Tap “Scanned” on your watch.': '手机上已经有了。在手表上点“已扫码”。',
     'Your best so far: {p}.': '你目前的最佳：{p}。', 'your best {p}': '你的最佳 {p}',
-    'Sample area: challenges here are practice only. Tap “Use my location” to see the real leaders near you.': '示例区域：这里的挑战只是练习。点“使用我的位置”查看你附近真正的领主。',
+    'Sample area: challenges here are practice only. Tap “Use my location” to see the real leaders near you.': '示例区域：这里的挑战只是练习。点“使用我的位置”查看你附近真正的霸主。',
     'Challenge on! Start a workout within {h} h and beat {s}': '挑战开始！{h} 小时内开始运动，打破 {s}',
     'Your last fight was left unfinished, so it counts as a loss': '上一场对战中途离开，算作失败',
     'Miss!': '闪避！',
@@ -153,9 +155,34 @@
     'No QR code found in that photo. Fill the frame with the watch and try again.': '照片里没有找到二维码。让手表占满画面再试一次。',
     'This workout is dated in the future. Check the time on your watch.': '这次运动的时间在未来，请检查手表的时间。',
     'Demo workout added: fake heart rate earns no energy': '已添加演示运动：模拟心率不计能量',
-    'Crit!': '暴击！', 'Blocked!': '格挡！', 'player': '玩家', 'Online play is on! Areas you won offline don’t carry over: win them again to lead them for everyone.': '在线模式已开启！离线时赢下的区域不会保留：重新赢下它们，让所有人都看到你是领主。', '{name} set a higher record ({s}) just before you, so {area} stays theirs.': '{name} 刚刚抢先刷新了纪录（{s}），所以{area}还是他们的。', 'Your win at {area} couldn’t be confirmed online, so the area isn’t yours.': '{area}的胜利没能在线确认，所以这个区域不归你。', '{name} took {area} from you (record {s}). Win it back!': '{name} 从你手里抢走了{area}（纪录 {s}）。快去抢回来！', 'Playing online as <b>{name}</b>.': '在线身份：<b>{name}</b>。', 'Joining online play…': '正在加入在线游戏…', 'Rename': '改名', 'Offline right now: wins are sent when you are back online.': '现在离线：恢复联网后会上传你的胜利。', 'Top area leaders': '领主排行榜', '{n} areas': '{n} 个区域', '1 area': '1 个区域', 'Your name for other players (up to 16 letters):': '其他玩家看到的名字（最多 16 个字）：', 'You are now {name}': '你现在叫 {name}', 'Couldn’t reach the FitMon server. Try again later.': '连不上燃燃兽服务器，请稍后再试。', 'Practice duel: you weren’t at the leader, so there is no reward.': '练习对决：你不在领主身边，所以没有奖励。', 'Workout': '运动', 'demo': '演示', '{m}/{d}, {time}': '{m}月{d}日 {time}',
+    'Crit!': '暴击！', 'Blocked!': '格挡！', 'player': '玩家', 'Online play is on! Areas you won offline don’t carry over: win them again to lead them for everyone.': '在线模式已开启！离线时赢下的区域不会保留：重新赢下它们，让所有人都看到你是霸主。', '{name} set a higher record ({s}) just before you, so {area} stays theirs.': '{name} 刚刚抢先刷新了纪录（{s}），所以{area}还是他们的。', 'Your win at {area} couldn’t be confirmed online, so the area isn’t yours.': '{area}的胜利没能在线确认，所以这个区域不归你。', '{name} took {area} from you (record {s}). Win it back!': '{name} 从你手里抢走了{area}（纪录 {s}）。快去抢回来！', 'Playing online as <b>{name}</b>.': '在线身份：<b>{name}</b>。', 'Offline right now: wins are sent when you are back online.': '现在离线：恢复联网后会上传你的胜利。', 'Top area leaders': '霸主排行榜', '{n} areas': '{n} 个区域', '1 area': '1 个区域', 'You are now {name}': '你现在叫 {name}', 'Couldn’t reach the FitMon server. Try again later.': '连不上燃燃兽服务器，请稍后再试。', 'Practice duel: you weren’t at the leader, so there is no reward.': '练习对决：你不在霸主身边，所以没有奖励。', 'Workout': '运动', 'demo': '演示', '{m}/{d}, {time}': '{m}月{d}日 {time}',
     "Couldn't save on this phone, so the workout wasn't added. Try again.": '手机上无法保存，这次运动没有加上。请再试一次。',
-    'No workouts yet. Do one with your watch, then scan it here. You start with 240 energy to try a summon.': '还没有运动记录。戴着手表运动，然后在这里扫码。你有 240 点初始能量，可以先试试召唤。',
+    'No workouts yet.': '还没有运动记录。',
+    'Three steps to start': '三步开始', 'Put FitMon on your Xiaomi watch or band.': '把燃燃兽装到小米手表或手环上。', 'Get the watch app': '获取手表应用',
+    'Work out with it. Your heart rate turns into energy.': '戴着它运动，心率会变成能量。', 'Tap “To phone” on the watch and scan its code here.': '在手表上点“传到手机”，再用这里扫码。',
+    'You start with 240 energy, so you can try the game before your first workout.': '你有 240 点初始能量，运动之前就可以先玩一玩。', 'Try a summon': '试试召唤',
+    'More': '更多', 'How to play': '玩法说明', 'Back up or move your game': '备份或搬家', 'Good to know': '注意事项', 'Report a problem': '反馈问题',
+    'Work out with your watch. The harder your heart works, the faster energy grows: up to 3 a minute.': '戴着手表运动。心率越高，能量涨得越快，每分钟最多 3 点。',
+    'Spend energy on new pets (Summon) or on your partner\'s stats (Train).': '用能量召唤新萌宠（召唤），或提升搭档的属性（训练）。',
+    'Beat the bots on the Battle tab. Your skill button glows when it is ready.': '在“对战”页打败机器人。技能按钮发光时就能放技能。',
+    'Go to an area on the map and challenge its leader. Then beat their best 10 minutes with a new workout.': '走到地图上的区域挑战霸主，再用一次新的运动超过他们的最佳 10 分钟。',
+    'Three workout days in one week earn a free summon.': '一周内有三天运动，就能免费召唤一次。',
+    'Your game is kept in this browser only. Clearing the browser deletes it, and some browsers forget sites you haven\'t opened for a week. A backup brings it back, here or on another phone.': '游戏进度只保存在这个浏览器里。清除浏览器数据会把它删掉，有些浏览器还会清掉一周没打开的网站。有了备份，就能在这里或另一部手机上恢复。',
+    'Keep the backup private: anyone who has it can play as you.': '请不要把备份发给别人：拿到它的人可以用你的身份玩。',
+    'Copy backup': '复制备份', 'Save as a file': '存为文件', 'Restore this text': '用文字恢复', 'Restore a file': '用文件恢复', 'Backup text': '备份文字', 'Paste a backup here': '把备份粘贴到这里',
+    'no backup yet': '还没有备份', 'backed up today': '今天已备份', '{n} day ago': '{n} 天前', '{n} days ago': '{n} 天前',
+    'Backup copied. Paste it into your notes.': '备份已复制，请粘贴到备忘录里。', 'Copy the selected text yourself: this browser doesn’t allow it.': '这个浏览器不允许自动复制，请手动复制选中的文字。',
+    'Backup file sent to your downloads. Check that it’s there.': '备份文件已发送到下载目录，请确认它在那里。', 'This app may block downloads. Use “Copy backup” instead.': '这个应用可能会拦截下载，请改用“复制备份”。', 'This backup is incomplete or damaged. Copy all of it and try again.': '备份不完整或已损坏。请完整复制后再试。',
+    'This backup is from a newer FitMon. Reload this page and try again.': '这份备份来自更新的版本。请刷新页面后再试。', 'That isn’t a FitMon backup.': '这不是燃燃兽的备份。',
+    'Replace the game in this browser with the backup from {date}? It has {n} pets and {e} energy.': '用 {date} 的备份替换这个浏览器里的游戏吗？备份里有 {n} 只萌宠和 {e} 点能量。', 'Your game is back!': '游戏进度已恢复！',
+    'FitMon is a game, not medical advice. Push only as hard as feels safe for you, and stop if you feel unwell.': '燃燃兽是游戏，不提供医疗建议。请量力而行，感到不适就停下来。',
+    'There is nothing to buy. Energy comes from exercise and from playing, and all summon odds are on the Summon tab.': '没有任何付费内容。能量来自运动和游戏，召唤概率都写在“召唤”页。',
+    'Your exercise data stays on your watch and phone unless you join online play.': '除非加入在线游戏，运动数据只留在你的手表和手机里。',
+    'Push only as hard as feels safe for you.': '请量力而行。',
+    'Welcome to FitMon!': '欢迎来到燃燃兽！', 'Your pets and energy are kept in this browser, so open FitMon in the same one every time.': '萌宠和能量保存在这个浏览器里，以后请都用同一个浏览器打开。',
+    'This page is open in a browser built into another app, which may forget your game. Copy the link and open it in Safari, Chrome or your phone\'s own browser.': '你正在其他应用自带的浏览器里打开本页，进度可能会丢失。请复制链接，用手机自带的浏览器打开。',
+    'Already playing in another browser? Copy the link and open it there to add this workout to your game.': '已经在别的浏览器里玩了？复制链接到那里打开，这次运动就会加到你的游戏里。',
+    'Copy the link': '复制链接', 'Start here': '在这里开始', 'Link copied. Open it in the browser where you play.': '链接已复制，请到你平时玩的浏览器里打开。', 'Copying isn’t allowed here. Copy the address of this page instead.': '这里不能自动复制，请手动复制本页网址。',
     'Tap a pet to make it your partner. Your partner trains and battles here. The watch shows Tri for now.': '点一只萌宠设为搭档。搭档在这里训练和对战。手表上暂时显示跑跑团。',
     // iteration 1d, round 4
     'Lv {n}': 'Lv.{n}', 'R{n}': '{n}阶', 'win ~{p} on Auto': '自动胜率约 {p}', 'vs {bot}: {a} → {b}': '对 {bot}：{a} → {b}',
@@ -179,13 +206,30 @@
     'Today\'s capsule was already collected.': '今天的扭蛋已经领过了。',
     'You are in the {name} area ({codes}).': '你在{name}区域（{codes}）。', 'Each MRT/LRT station is an area. ': '每个地铁/轻轨站都是一个区域。',
     '★ = the leader\'s tier (1 to 5): more stars, a harder record and more energy. Beat their best 10 minutes and you become the leader.': '★ = 霸主等级（1 到 5）：星越多，纪录越难，奖励能量越多。超过他最好的 10 分钟，你就成为新霸主。',
-    'No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.': '没有心率强度，不能用来挑战霸主。挑战仍然有效。',
-    'No bonus this time': '这次没有奖励', '{a} of {b}:00 long': '时长 {a} / {b}:00', 'effort {a} of {b}': '强度 {a} / {b}',
+    'No heart-rate effort, so it can\'t settle your leader challenge. The challenge is still open.': '没有心率努力值，不能用来挑战霸主。挑战仍然有效。',
+    'No bonus this time': '这次没有奖励', '{a} of {b}:00 long': '时长 {a} / {b}:00', 'effort {a} of {b}': '努力值 {a} / {b}',
     'Under {m} minutes, so it can\'t settle your leader challenge. The challenge is still open.': '不到 {m} 分钟，不能用来挑战霸主。挑战仍然有效。',
+    'It started before you tapped Challenge, so it can\'t settle your leader challenge.': '这次运动在你点“挑战”之前就开始了，不能用来挑战霸主。',
+    'It started more than {h} hours after you tapped Challenge, so it can\'t settle your leader challenge.': '这次运动在点“挑战”{h} 小时之后才开始，不能用来挑战霸主。',
+    'Finding you…': '正在定位…', 'No GPS signal yet. Still looking…': '还没有定位信号，继续寻找…',
+    'No GPS signal right now: this is your last known place.': '暂时没有定位信号，这是你上次的位置。',
+    'Play online?': '要在线玩吗？', 'Keep playing online?': '要继续在线玩吗？', 'Delete the account': '删除这个账号', 'Another player': '另一位玩家',
+    'An earlier version of FitMon made an online account on this phone. It is paused until you choose: join to keep it, or delete it.': '早期版本的燃燃兽在这部手机上创建过在线账号。在你选择之前它不会使用：加入即可保留，也可以删除。', 'Join online play': '加入在线游戏', 'Leave online play': '退出在线游戏', 'New name': '换个名字', 'Privacy': '隐私说明', 'an area': '一个区域',
+    'Real players lead areas too. Join to see them and to show your wins to everyone.': '真实玩家也能当区域霸主。加入后可以看到他们，你的胜利也会被所有人看到。',
+    'When you win an area, FitMon sends that area and the workout’s code: start time, length, average heart rate and best 10 minutes. Others see a random name, your pet and those 10 minutes. You can leave and delete it at any time.':
+      '赢下区域时，燃燃兽会上传该区域和这次运动的二维码内容：开始时间、时长、平均心率和最佳 10 分钟。别人只能看到随机名字、你的萌宠和这 10 分钟的成绩。你可以随时退出并删除。',
+    'The server no longer knows this account.': '服务器上已经没有这个账号了。',
+    'Unused accounts are removed after half a year. Join again to get a new one; your pets and energy stay.': '半年没用的账号会被删除。重新加入会得到新账号，你的萌宠和能量都还在。',
+    'Leave online play? Your name, areas and records are deleted from the server. Everything on this phone stays.': '要退出在线游戏吗？服务器上你的名字、区域和纪录都会被删除，手机上的内容不变。',
+    'You left online play. Everything on the server is deleted.': '已退出在线游戏，服务器上的内容已全部删除。',
+    'Join online play in the Battle tab within a day to lead this area for everyone.': '一天内在“对战”页加入在线游戏，所有人都会看到你是这里的霸主。',
     'That is like 10 minutes averaging zone {z}.': '相当于 10 分钟平均心率区间 {z}。',
     'Your best so far is {p}: you have beaten this before.': '你的最好成绩是 {p}：你以前超过过这个记录。',
     'Your best so far is {p}. Match {s} to win.': '你的最好成绩是 {p}：达到 {s} 就能获胜。',
-    'Your best so far is {p}: beat it by more than {d}.': '你的最好成绩是 {p}：要比它再高出 {d} 以上。',
+    'Your best so far is {p}: beat it by more than {d}.': '你的最好成绩是 {p}：还需再提高 {d} 以上。',
+    'Your best so far ties this: go above {s} to win.': '你的最好成绩刚好持平：超过 {s} 才能赢。',
+    'Time is up. Tap again to start over (a workout from last time won’t count then).': '时间到了。再点一次重新挑战（上次的运动就不算了）。',
+    'The metro stations here couldn’t be loaded. Until they are, areas are 1 km squares.': '这里的地铁站没能加载。加载好之前，区域是 1 公里的方格。',
     'You are already challenging {old}. Tap again to switch to {name}.': '你正在挑战 {old}。再点一次改为挑战 {name}。',
   };
 
@@ -203,7 +247,7 @@
       secondlap: ['第二圈', '每场一次，受到致命一击时保留 1 点生命。'],
       headstart: ['抢跑', '每场战斗开始时技能条已有 {a}%。'], blitz: ['珍珠连射', '发射 {n} 颗珍珠，每颗 0.75 倍伤害。'],
       sugarhigh: ['糖分冲刺', '每颗命中的珍珠为技能条 +10。'],
-      thickfur: ['厚吐司边', '受到的伤害减少 {a}%。'], honeyslam: ['黄油猛击', '造成 1.2 倍伤害，再加随慢吐司生命增长的额外伤害，然后回复少量生命。无法闪避。'],
+      thickfur: ['厚吐司边', '受到的伤害减少 {a}%。'], honeyslam: ['黄油猛击', '造成 1.2 倍伤害，再附加一记重击，然后回复少量生命。无法闪避。'],
       toastywall: ['烤面包墙', '每场战斗受到的第一次攻击无伤害。'],
       deepbreath: ['深呼吸', '每第三次普通攻击回复 {a}% 生命。'], steamblanket: ['蒸汽罩', '造成 1.2 倍伤害，然后获得蒸汽护盾。无法闪避。'],
       steamvent: ['蒸汽爆发', '蒸汽护盾破裂时，对攻击者造成 0.8 倍伤害。'],
@@ -219,7 +263,7 @@
       unshakable: ['稳如芋', '每层蓄力还让受到的伤害减少 4%。'],
       springtail: ['弹力虾尾', '闪避攻击后技能条 +{a}。'], hurdlehop: ['凌空跨栏', '造成 {a} 倍伤害，然后对下一次攻击的闪避率 +25%。无法闪避。'],
       tailcounter: ['虾尾反击', '闪避攻击后，甩尾反击 0.6 倍伤害。'],
-      spikyguard: ['尖刺护甲', '把受到伤害的 {a}% 反弹给攻击者。'], goldengloves: ['黄金拳套', '两记 {a} 倍伤害的重拳。第二拳额外造成上次黄金双拳以来反弹伤害的一半。无法闪避。'],
+      spikyguard: ['尖刺护甲', '把受到伤害的 {a}% 反弹给攻击者。'], goldengloves: ['黄金拳套', '两记 {a} 倍伤害的重拳。第二拳额外造成上次黄金拳套以来反弹伤害的一半。无法闪避。'],
       thornburst: ['榴莲爆刺', '生命低于 40% 时，尖刺护甲反弹加倍。'],
       secondwind: ['再来一杯', '第一次生命降到一半以下时，回复最大生命的 {a}%。'], kopikick: ['南洋提神', '造成 {a} 倍伤害，咖啡仔接下来两个回合更快。无法闪避。'],
       refill: ['续杯', '生命低于四分之一时，再来一杯可以再次触发。'],
@@ -299,8 +343,8 @@
       var raw = node.nodeValue, key = raw.trim();
       if (key && ZH[key] != null) node.nodeValue = raw.replace(key, ZH[key]);
     });
-    document.querySelectorAll('[title],[aria-label]').forEach(function (e) {
-      ['title', 'aria-label'].forEach(function (a) { var v = e.getAttribute(a); if (v && ZH[v] != null) e.setAttribute(a, ZH[v]); });
+    document.querySelectorAll('[title],[aria-label],[placeholder]').forEach(function (e) {
+      ['title', 'aria-label', 'placeholder'].forEach(function (a) { var v = e.getAttribute(a); if (v && ZH[v] != null) e.setAttribute(a, ZH[v]); });
     });
     document.title = 'FitMon 燃燃兽';
   }

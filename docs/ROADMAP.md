@@ -2,7 +2,6 @@
 
 Exercise with the watch on → earn energy from heart-rate zones → spend it on the phone to summon pets, train them and battle.
 **The watch only keeps you company and records workouts. Every battle happens on the phone.**
-The prototype is throwaway: it exists to find the fun before a production build.
 
 ## Who does what
 
@@ -118,6 +117,36 @@ From GPT-6.2 Astra's audit (2026-12-11). All 8 confirmed bugs and the likely one
 - The watch keeps workout time across a paused timer (screen off) up to 10 minutes; heart-rate credit is still capped at 5 s per tick.
 - Personal-best bonus pays only for a workout newer than the old record, so scan order doesn't change rewards. Matching a perfect record (50) takes the area.
 - A workout link stays in the address when it couldn't be added yet (save failed, another tab playing, watch clock ahead). An unreadable save is copied to `pulsepal-pet-damaged` before a new one starts.
+
+## 1.0: ready for strangers
+
+- **Watch**: real heart rate only (the fake one is gone), asks your age, saves a running workout every 30 s and continues it within 10 minutes, saves an unsaved workout as soon as there is room, layouts for narrow bands.
+- **Phone**: first steps for new players, backup and restore, privacy page, works offline, lists and map no longer rebuilt at every GPS step.
+- **Online**: off until you join. The server picks random names, leaving deletes everything, 12 area wins a day, unused accounts go after half a year.
+- **Audit by Gemini Neon** (24 December 2026): all 14 findings fixed with tests, except that the server still can't check that a station outside Singapore exists (it would need a station database). Two of three unproven ideas were fixed as well (heart rate sent as a list; a win added while the queue empties). Left: in a country with summer time, a workout close to midnight can count for another day on the phone than on the watch.
+
+- **Audit by GPT-6.3 Astra** (30 December 2026): accounts made by the version before 1.0 wait for a yes; Leave, sync and restore are tied to one account; a restore is all or nothing; waiting wins are in the backup; the offline copy checks every file's hash; wins, limits and deletion hold up against races; Continue on the watch never overwrites the paused workout, and failed checkpoints are retried and shown. Accepted: a clock jump adds at most 10 minutes of workout time, and a workout goes on counting under a notification.
+- **Second audit by Gemini Neon** (30 December 2026, the code rewritten after Astra): no blockers, 9 findings, all fixed with tests. Among them: ending a short workout could delete a paused one the watch couldn't read; replacing a forgotten account lost the win still waiting; a restore kept notices of the last account.
+- **Audit by Gemini Carbon** (30 December 2026, the game, screens and balance): no blockers, 10 findings, all fixed with tests. Among them: bigger energy and shard numbers spilled out of their pills in the header; Kueh and Yue couldn't fire their skill on time without Auto; an expired challenge blocked its leader for a day; region leaders showed where no station area could unlock them. The station server also gets a two-minute rest after a failure instead of a question at every GPS step.
+
+### After 1.0: what the balance simulation says
+
+Carbon simulated 1,000 new players per schedule over 14 days (30-minute workouts, 3 or 5 a week):
+
+- **The bot ladder ends in the first week.** Nearly everyone beats all 6 bots (84 to 100 percent of runs); the last one has 49 total stats, a daily trainee passes 50 in about 5 days. After that only area leaders are left as a goal.
+- Starting energy and first wins (500) outweigh exercise (about 255 at 3 workouts a week) in the first two weeks.
+- Capsules carry the collection (7 to 9 of 14 pets after 14 days). The 10x summon, the 40-summon guarantee and the shard shop are hardly ever reached.
+- A new pet starts about 40 stats behind the trained partner, so it stays on the bench.
+
+Best next steps, cheapest first (none built yet):
+
+1. More laps on the bot ladder: the six trainers come back stronger, with a little energy and shards per lap.
+2. Catch-up training: drills give more while a pet is behind your best one.
+3. A look at any pet's skills before buying it with shards.
+4. Your 10 minutes next to the leader's after a duel, minute by minute.
+5. Stamps for leading 3 and 5 stations on one metro line.
+6. Stations of the 23 Chinese cities built in, so they don't depend on a server that is slow from China.
+7. A shareable pet card, a target-zone buzz on the watch, a relay with three pets, a weekend boss everyone chips at.
 
 ## Iteration 2: real sync
 

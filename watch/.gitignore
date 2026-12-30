@@ -3,3 +3,5 @@ dist
 build
 .history
 package-lock.json
+# signing key: never in git (see docs/PUBLISHING.md)
+sign

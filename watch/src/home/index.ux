@@ -1,60 +1,96 @@
 <template>
   <div class="page">
-    <text class="name" if="{{!full}}">{{L.name}}</text>
-    <text class="small warn" if="{{full}}" @click="sync">{{L.full}}</text>
-    <image class="pet" src="{{frame}}" @click="poke" />
-    <div class="row {{pending ? 'send' : ''}}" @click="sync">
-      <image class="icon" src="/common/bolt.png" />
-      <text class="big">{{unsynced}}</text>
-      <text class="small">{{sendLine}}</text>
+    <text class="name {{k}}name" if="{{!full && !paused}}">{{L.name}}</text>
+    <text class="name {{k}}name" if="{{paused}}">{{pausedText}}</text>
+    <text class="small warn {{k}}small" if="{{full && !paused}}" @click="sync">{{L.full}}</text>
+    <image class="pet {{k}}pet {{paused ? k + 'less' : ''}}" src="{{frame}}" @click="poke" />
+    <div class="row {{k}}row {{lead ? 'send' : ''}} {{lead ? k + 'send' : ''}}" @click="sync">
+      <div class="row">
+        <image class="icon {{k}}icon" src="/common/bolt.png" />
+        <text class="big {{k}}big" if="{{any}}">{{unsynced}}</text>
+      </div>
+      <text class="small {{k}}small {{k}}line">{{sendLine}}</text>
     </div>
-    <div class="btn" @click="start">
-      <text class="btn-text">{{L.start}}</text>
+    <div class="row {{k}}row">
+      <div class="btn half ghost {{k}}btn" if="{{paused}}" @click="finishPaused">
+        <text class="btn-text ghost-text {{k}}btn-text">{{L.finish}}</text>
+      </div>
+      <div class="btn {{paused ? 'half' : ''}} {{k}}btn" @click="start">
+        <text class="btn-text {{k}}btn-text">{{paused ? L.go : L.start}}</text>
+      </div>
+    </div>
+    <div class="ages {{k}}ages" @click="setAge">
+      <text class="small {{k}}small">{{ageText}}</text>
     </div>
   </div>
 </template>
 
 <script>
 import router from '@system.router'
-import { FRAME_COUNT, loadState, waitingList, pendingRoom, unsavedWorkouts } from '../common/game.js'
+import { FRAME_COUNT, loadState, waitingList, pendingRoom, unsavedWorkouts, takeLeft, endWorkout, elapsedSec, clock } from '../common/game.js'
+import { fit } from '../common/device.js'
 import { tr } from '../common/text.js'
 
 let animTimer = null
-let leaving = false // stops a double tap from opening two workouts
+let leaving = false // stops a double tap from opening two pages
+let left = null // a workout you can go on with
+let loading = null // buttons wait for this, so Start can't miss a workout that was left running
 
 export default {
   private: {
+    k: '',
     frame: '/common/pet/idle0.png',
     unsynced: 0,
     pending: 0,
     any: 0,
     full: false,
+    lead: false, // the energy row stands out: there's something to send, or the phone game to get
     sendLine: '',
-    L: { name: 'Tri', toSend: 'energy to send', start: 'Start', full: '' }
+    age: 0,
+    ageText: '',
+    paused: false,
+    pausedText: '',
+    L: {}
   },
   onInit() {
+    fit(this)
     this.L = {
       name: tr(this, 'pet.name', 'Tri'), toSend: tr(this, 'home.toSend', 'energy to send'), start: tr(this, 'home.start', 'Start'),
       full: tr(this, 'home.full', 'Watch nearly full: send workouts'),
-      toSendN: tr(this, 'home.toSendN', '· {n} waiting')
+      toSendN: tr(this, 'home.toSendN', '· {n} waiting'),
+      game: tr(this, 'home.game', 'Get the phone game ›'),
+      paused: tr(this, 'home.paused', 'Paused {t}'),
+      go: tr(this, 'home.go', 'Continue'),
+      finish: tr(this, 'workout.finish', 'Finish'),
+      age: tr(this, 'home.age', 'Age {n} ›'),
+      ageAsk: tr(this, 'home.ageAsk', 'Set your age ›')
     }
   },
   onShow() {
     leaving = false
-    loadState().then(state => {
-      // Workouts the watch couldn't save yet are still waiting too (kept in memory until a save works).
-      const waiting = waitingList(state)
-      let e = state.unsynced
-      waiting.forEach(w => { if (!state.workouts.some(x => x.id === w.id)) e += Number(w.energy) || 0 })
-      this.unsynced = Math.floor(e + 1e-6)
-      this.pending = waiting.length
-      // The energy number alone can be 0 while a workout still waits, so say how many are waiting too.
-      this.sendLine = this.pending > 0 ? `${this.L.toSend} ${this.L.toSendN.replace('{n}', this.pending)} ›` : this.L.toSend
-      this.any = state.workouts.length + unsavedWorkouts().length
-      // The watch keeps up to 100 unsent workouts; warn well before the oldest would be dropped.
-      this.full = pendingRoom(state) <= 20
-    })
+    loading = takeLeft(Date.now()).then(r => {
+      const s = left = r.left
+      this.paused = !!s
+      this.pausedText = s ? this.L.paused.replace('{t}', clock(elapsedSec(s))) : ''
+      return loadState()
+    }).then(state => this.show(state)).catch(e => console.log(`[FitMon] home: ${e}`))
     this.play('idle', 8)
+  },
+  show(state) {
+    // Workouts the watch couldn't save yet are still waiting too (kept in memory until a save works).
+    const waiting = waitingList(state)
+    let e = state.unsynced
+    waiting.forEach(w => { if (!state.workouts.some(x => x.id === w.id)) e += Number(w.energy) || 0 })
+    this.unsynced = Math.floor(e + 1e-6)
+    this.pending = waiting.length
+    this.any = state.workouts.length + unsavedWorkouts().length
+    this.lead = this.pending > 0 || !this.any
+    // The energy number alone can be 0 while a workout still waits, so say how many are waiting too.
+    this.sendLine = !this.any ? this.L.game : this.pending > 0 ? `${this.L.toSend} ${this.L.toSendN.replace('{n}', this.pending)} ›` : this.L.toSend
+    // The watch keeps up to 100 unsent workouts; warn well before the oldest would be dropped.
+    this.full = pendingRoom(state) <= 20
+    this.age = state.age
+    this.ageText = state.age ? this.L.age.replace('{n}', state.age) : this.L.ageAsk
   },
   onHide() {
     this.stopAnim()
@@ -64,20 +100,29 @@ export default {
   },
   // Tap the pet and it cheers once, then goes back to idling.
   poke() {
-    this.play('cheer', 12, () => this.play('idle', 8))
+    this.play('cheer', 10, () => this.play('idle', 8))
   },
-  // Tap the energy row to show waiting workouts as QR codes for the phone.
-  sync() {
-    if (leaving || !this.any) return
-    leaving = true
-    this.stopAnim()
-    router.push({ uri: 'sync' })
-  },
-  start() {
+  leave(go) {
     if (leaving) return
     leaving = true
-    this.stopAnim()
-    router.push({ uri: 'workout' })
+    loading.then(() => { this.stopAnim(); return go() })
+  },
+  // Tap the energy row to show waiting workouts as QR codes for the phone (or, before any workout, the phone game).
+  sync() { this.leave(() => router.push({ uri: 'sync' })) },
+  setAge() { this.leave(() => router.push({ uri: 'age' })) },
+  start() {
+    this.leave(() => {
+      if (this.paused) router.push({ uri: 'workout', params: { resume: 1 } })
+      else if (!this.age) router.push({ uri: 'age', params: { first: 1 } })
+      else router.push({ uri: 'workout' })
+    })
+  },
+  finishPaused() {
+    this.leave(() => {
+      // It ran out just now and was saved by itself: stay here, with working buttons.
+      if (!left) { leaving = false; this.play('idle', 8); return }
+      return endWorkout(left).then(params => router.push({ uri: 'summary', params }))
+    })
   },
   play(name, fps, onEnd) {
     this.stopAnim()
@@ -105,9 +150,19 @@ export default {
   font-size: 28px;
   font-weight: bold;
 }
-.pet {
-  width: 200px;
-  height: 200px;
+.m-name {
+  font-size: 40px;
+}
+.t-name {
+  font-size: 56px;
+}
+.m-less {
+  width: 176px;
+  height: 176px;
+}
+.t-less {
+  width: 290px;
+  height: 290px;
 }
 .warn {
   color: #ff5c7a;
@@ -118,7 +173,31 @@ export default {
   border-radius: 28px;
   padding-left: 14px;
   padding-right: 18px;
-  padding-top: 2px;
-  padding-bottom: 2px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.m-send {
+  border-radius: 36px;
+  width: 440px;
+}
+.t-send {
+  border-radius: 60px;
+  width: 440px;
+  padding-top: 10px;
+  padding-bottom: 14px;
+}
+.ages {
+  height: 44px;
+  width: 200px;
+  justify-content: center;
+  align-items: center;
+}
+.m-ages {
+  height: 70px;
+  width: 300px;
+}
+.t-ages {
+  height: 110px;
+  width: 400px;
 }
 </style>

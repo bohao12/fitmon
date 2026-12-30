@@ -2,19 +2,24 @@
 // The watch is the pet's companion screen and workout recorder; all battles happen on the phone.
 // No system imports here, so Node can test it (node --test from pulsepal/).
 
-// Prototype assumption: age 22. Max heart rate = 220 - age. The phone app will own this setting.
-export const AGE = 22
-export const MAX_HR = 220 - AGE
+// Your age sets the heart-rate zones: max heart rate = 220 - age. The watch asks for it before the first
+// workout and it never leaves the watch.
+export const START_AGE = 25 // where the age page starts
+export const MIN_AGE = 10
+export const MAX_AGE = 90
+function validAge(age) { return Number.isInteger(age) && age >= MIN_AGE && age <= MAX_AGE ? age : 0 }
+export function maxHrFor(age) { return 220 - (validAge(age) || START_AGE) }
+export const MAX_HR = maxHrFor(0) // while the age isn't set
 
 // Zones by % of max heart rate. energyPerMin is what one minute in that zone earns.
-// fps: how fast the pet's animation plays; anim: which frames it uses.
+// fps: how fast the pet's animation plays (10 at most, the screen stays on all workout); anim: which frames.
 export const ZONES = [
-  { min: 0, name: 'Resting', color: '#9a7f88', energyPerMin: 0, anim: 'idle', fps: 8 },
-  { min: 0.5, name: 'Warm-up', color: '#7cc4ff', energyPerMin: 0.5, anim: 'run', fps: 6 },
-  { min: 0.6, name: 'Zone 2', color: '#1fae98', energyPerMin: 1, anim: 'run', fps: 8 },
-  { min: 0.7, name: 'Zone 3', color: '#e6a100', energyPerMin: 2, anim: 'run', fps: 11 },
-  { min: 0.8, name: 'Zone 4', color: '#ff9f43', energyPerMin: 3, anim: 'run', fps: 14 },
-  { min: 0.9, name: 'Zone 5', color: '#ff5c7a', energyPerMin: 3, anim: 'run', fps: 16 }
+  { min: 0, name: 'Resting', color: '#9a7f88', energyPerMin: 0, anim: 'idle', fps: 6 },
+  { min: 0.5, name: 'Warm-up', color: '#7cc4ff', energyPerMin: 0.5, anim: 'run', fps: 5 },
+  { min: 0.6, name: 'Zone 2', color: '#1fae98', energyPerMin: 1, anim: 'run', fps: 6 },
+  { min: 0.7, name: 'Zone 3', color: '#e6a100', energyPerMin: 2, anim: 'run', fps: 7 },
+  { min: 0.8, name: 'Zone 4', color: '#ff9f43', energyPerMin: 3, anim: 'run', fps: 8 },
+  { min: 0.9, name: 'Zone 5', color: '#ff5c7a', energyPerMin: 3, anim: 'run', fps: 10 }
 ]
 
 export const FRAME_COUNT = { idle: 16, run: 8, cheer: 12 } // keep in step with art/pet.js
@@ -33,9 +38,9 @@ export const MAX_SESSION_SEC = 12 * 3600 // a workout left running this long fin
 export const MAX_WORKOUTS = 50 // sent and demo workouts kept for the record
 export const MAX_PENDING = 100 // workouts still waiting for the phone are kept up to this many
 
-export function zoneFor(hr) {
+export function zoneFor(hr, maxHr) {
   if (!hr) return 0
-  const pct = hr / MAX_HR
+  const pct = hr / (maxHr || MAX_HR)
   let z = 0
   for (let i = 0; i < ZONES.length; i++) if (pct >= ZONES[i].min) z = i
   return z
@@ -50,6 +55,10 @@ const HR_HOLDER = /heart|^hr$|bpm|pulse|^data$|^samples?$|^result$|^value$/i // 
 export function readHr(data) {
   if (typeof data === 'number') return data >= 30 && data <= 230 ? Math.round(data) : 0
   if (typeof data === 'string') return readHr(parseFloat(data))
+  if (Array.isArray(data)) { // a list of readings: the newest usable one
+    for (let i = data.length - 1; i >= 0; i--) { const v = readHr(data[i]); if (v) return v }
+    return 0
+  }
   if (data && typeof data === 'object') {
     for (let i = 0; i < HR_KEYS.length; i++) {
       if (data[HR_KEYS[i]] === undefined) continue
@@ -79,8 +88,10 @@ export function whole(x) { return Math.floor(x + 1e-6) }
 // ---- a workout session ---------------------------------------------------------------------
 // The workout clock (elapsedMs) only moves forward by the time between ticks, so changing the watch's
 // time during a workout can't add or remove workout time. startedAt is only the label for when it began.
-export function createSession(now) {
+export function createSession(now, maxHr) {
   return {
+    id: now.toString(36) + Math.floor(Math.random() * 1e6).toString(36), // one id from start to finish, so no save can count it twice
+    maxHr: maxHr || MAX_HR,
     startedAt: now,
     lastTick: now,
     elapsedMs: 0,
@@ -88,10 +99,22 @@ export function createSession(now) {
     effortByMin: [], // effort points earned in each minute of the workout
     hrSum: 0,
     hrCount: 0,
-    peakZone: 0,
-    demo: false // sticky: once fake heart rate was used, the whole workout is a demo
+    peakZone: 0
   }
 }
+
+// ---- a workout left running ------------------------------------------------------------------
+// The system closes the app when it leaves the screen (the crown, a call), so the running workout is
+// written to storage as it goes. Back within RESUME_MS you can go on with it; later it's finished as it was.
+export const KEEP_EVERY_MS = 30000
+export const RESUME_MS = 10 * 60000
+export function reviveSession(raw) {
+  const num = n => typeof n === 'number' && isFinite(n)
+  const ok = raw && typeof raw === 'object' && typeof raw.id === 'string' && raw.id && Array.isArray(raw.zoneMs) && Array.isArray(raw.effortByMin) &&
+    [raw.maxHr, raw.startedAt, raw.lastTick, raw.elapsedMs, raw.hrSum, raw.hrCount, raw.peakZone].concat(raw.zoneMs, raw.effortByMin).every(num)
+  return ok ? raw : null
+}
+export function canResume(s, now) { return Math.abs(now - s.lastTick) <= RESUME_MS }
 
 // Advance the session to `now` with the current heart rate (0 = no fresh reading). Returns the zone.
 export function tickSession(s, now, hr) {
@@ -102,7 +125,7 @@ export function tickSession(s, now, hr) {
   s.elapsedMs = end
   const dt = Math.min(MAX_TICK_MS, step)
   if (!hr) return 0
-  const z = zoneFor(hr)
+  const z = zoneFor(hr, s.maxHr)
   s.zoneMs[z] += dt
   // Credit the interval (end - dt, end] of the workout clock to the minutes it actually covers.
   let t = end - dt
@@ -128,20 +151,22 @@ export function energyOf(zoneMs) {
 // Workout time so far. `now` is accepted for older callers but the workout clock is what counts.
 export function elapsedSec(s) { return Math.floor((s.elapsedMs || 0) / 1000) }
 
-export function finishSession(s, now) {
-  const w = {
-    id: s.startedAt.toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+export function finishSession(s) {
+  return {
+    id: s.id,
     at: s.startedAt,
     sec: elapsedSec(s),
     avgHr: s.hrCount ? Math.round(s.hrSum / s.hrCount) : 0,
     energy: Math.round(energyOf(s.zoneMs) * 1000) / 1000,
     zoneSec: s.zoneMs.map(ms => Math.round(ms / 1000)),
     effortByMin: s.effortByMin.map(e => Math.round(e * 100) / 100),
-    peakZone: s.peakZone,
-    demo: s.demo
+    peakZone: s.peakZone
   }
-  return w
 }
+
+// Why a finished workout isn't kept ('' = it is): under a minute, or no heart rate, so there's no energy in it.
+export const MIN_WORKOUT_SEC = 60
+export function whyNotKept(w) { return w.sec < MIN_WORKOUT_SEC ? 'short' : !w.avgHr ? 'nohr' : '' }
 
 // ---- saved state ----------------------------------------------------------------------------
 export function normalizeState(raw) {
@@ -149,7 +174,8 @@ export function normalizeState(raw) {
   return {
     unsynced: typeof st.unsynced === 'number' && st.unsynced >= 0 ? st.unsynced : 0,
     workouts: Array.isArray(st.workouts) ? st.workouts.filter(w => w && typeof w === 'object') : [],
-    capsuleDay: typeof st.capsuleDay === 'string' ? st.capsuleDay : ''
+    capsuleDay: typeof st.capsuleDay === 'string' ? st.capsuleDay : '',
+    age: validAge(st.age) // 0 = not asked yet
   }
 }
 
@@ -184,7 +210,7 @@ export function capsulePet(id) {
 // The watch's local day of a time, e.g. '2026-12-12'.
 export function localDay(at) { const d = new Date(at); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() }
 
-// Demo workouts are kept for the record but never add energy.
+// Demo workouts (watch versions before 1.0 had a fake heart rate) are kept for the record but never add energy.
 // Workouts still waiting for the phone are never dropped to make room (up to MAX_PENDING of them);
 // sent and demo workouts are trimmed, oldest first, so at most MAX_WORKOUTS of them stay.
 export function addWorkout(raw, w) {
@@ -214,7 +240,7 @@ export function pendingRoom(raw) { return Math.max(0, MAX_PENDING - pendingWorko
 // The watch can't reach the phone directly yet, so a finished workout is shown as a QR code and the
 // phone app scans it. Format (keep in step with phone/sync.js):
 //   PP1.<id>.<start ms b36>.<seconds b36>.<avg hr b36>.<energy x1000 b36>.<kind 0-9>.<best>.<check>
-// kind: 0 a workout, 1 a demo (no energy), 2 or more a workout that opened the daily capsule, drawn
+// kind: 0 a workout, 1 a demo (no energy; only from watch versions before 1.0), 2 or more a workout that opened the daily capsule, drawn
 // from capsule pool (kind - 1): kind 2 = pool 1, the 14 pets.
 // best: the best 10 minutes of effort (all a leader challenge uses), 2 characters a minute,
 // effort x100 (0..500) written as two B64 digits. Short and exact however long the workout was.
@@ -266,7 +292,8 @@ export function encodeCode(w) {
   return body + '.' + checkOf(body)
 }
 
-function isPending(w) { return !w.synced && !w.demo && !!w.id }
+// Real (not a demo), not sent yet, and not empty: versions before 1.0 also kept workouts without any heart rate.
+function isPending(w) { return !w.synced && !w.demo && !!w.id && (w.avgHr !== 0 || w.energy > 0) }
 
 // Workouts still waiting for the phone: saved, real (not demo) and not marked sent. Oldest first.
 export function pendingWorkouts(raw) {
@@ -297,4 +324,13 @@ export function bonusReady(w) {
   if (!w || w.demo || !(w.sec >= BONUS_SEC)) return false
   const best = bestWindow(w.effortByMin).reduce((a, x) => a + Math.round(x * 100), 0) / 100
   return best >= BONUS_EFFORT
+}
+
+// ---- layout ------------------------------------------------------------------------------------
+// The pages are drawn for a 480 px wide screen and shrink with the real width. On a 192-212 px band that
+// leaves text at 40% size, so narrow screens use bigger sizes and stack their rows (classes in pet.css).
+export function sizeClass(info) {
+  const w = Number(info && info.screenWidth), h = Number(info && info.screenHeight)
+  if (!(w > 0) || !(h > w)) return ''
+  return w < 300 ? 't-' : w < 380 ? 'm-' : ''
 }

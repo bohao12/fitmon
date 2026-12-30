@@ -1,14 +1,13 @@
 <template>
   <div class="page">
-    <text class="hint">{{hint}}</text>
-    <div class="qrbox" if="{{code && canQr && qr === 'yes'}}">
-      <qrcode class="qr" value="{{code}}"></qrcode>
+    <text class="hint {{k}}hint">{{hint}}</text>
+    <div class="qrbox {{k}}qrbox" if="{{code && canQr && qr === 'yes'}}">
+      <qrcode class="qr {{k}}qr" value="{{code}}"></qrcode>
     </div>
-    <text class="small empty" if="{{code && !canQr}}">{{oldText}}</text>
-    <text class="big empty" if="{{!code}}">{{emptyText}}</text>
-    <text class="small info">{{info}}</text>
-    <div class="btn {{qr === 'checking' ? 'wait' : ''}}" @click="sent">
-      <text class="btn-text">{{btnText}}</text>
+    <text class="small empty {{k}}small {{k}}hint" if="{{!canQr}}">{{oldText}}</text>
+    <text class="small info {{k}}small {{k}}info">{{info}}</text>
+    <div class="btn {{k}}btn {{qr === 'checking' ? 'wait' : ''}}" @click="sent">
+      <text class="btn-text {{k}}btn-text">{{btnText}}</text>
     </div>
   </div>
 </template>
@@ -17,32 +16,35 @@
 import router from '@system.router'
 import brightness from '@system.brightness'
 import device from '@system.device'
-import { loadState, saveSynced, waitingList, unsavedWorkouts, encodeWorkout, clock, whole } from '../common/game.js'
+import { loadState, saveSynced, waitingList, unsavedWorkouts, encodeWorkout, clock, whole, SYNC_URL } from '../common/game.js'
+import { fit } from '../common/device.js'
 import { tr } from '../common/text.js'
 
 // Shows waiting workouts one at a time as QR codes for the phone app to scan.
-// Opened with { id } from the summary to show that workout first (even a demo one, for testing).
+// Opened with { id } from the summary to show that workout first. Before the first workout it shows the
+// way to the phone game instead.
 export default {
   protected: {
     id: ''
   },
   private: {
+    k: '',
     hint: 'Scan with your phone camera',
-    emptyText: 'Nothing to send',
     btnText: 'Scanned',
     code: '',
     info: '',
     list: [],
     busy: false,
     again: false,
+    game: false, // nothing recorded yet: the code only opens the phone game
     canQr: true,
     qr: 'checking', // 'checking' until the watch says it can show QR codes; Scanned does nothing before that
     oldText: 'This watch can\'t show QR codes. Update the watch system.',
     gone: false
   },
   onInit() {
+    fit(this)
     this.hint = tr(this, 'sync.hint', 'Scan with your phone camera')
-    this.emptyText = tr(this, 'sync.empty', 'Nothing to send')
     this.btnText = tr(this, 'sync.sent', 'Scanned')
     this.oldText = tr(this, 'sync.old', 'This watch can\'t show QR codes. Update the watch system.')
     // <qrcode> arrived in API level 2, the same level that added APILevel to getInfo().
@@ -62,7 +64,7 @@ export default {
   noQr() {
     this.canQr = false
     this.qr = 'no'
-    this.btnText = tr(this, 'sync.back', 'Back')
+    this.show()
   },
   onShow() {
     this.gone = false
@@ -83,6 +85,7 @@ export default {
         this.list = [state.workouts[state.workouts.length - 1]]
         this.again = true
       }
+      this.game = !this.list.length
       this.show()
     })
   },
@@ -93,18 +96,22 @@ export default {
   show() {
     const w = this.list[0]
     if (!w) {
-      this.code = ''
-      this.info = ''
-      this.btnText = tr(this, 'summary.done', 'Done')
+      if (!this.game) return // still loading
+      this.code = SYNC_URL
+      this.hint = this.canQr ? tr(this, 'sync.game', 'Scan to open the phone game') : tr(this, 'sync.gameOld', 'On your phone, open bohao12.github.io/fitmon')
+      this.info = this.canQr ? tr(this, 'sync.gameInfo', 'Workouts are sent the same way') : ''
+      this.btnText = this.canQr ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.back', 'Back')
       return
     }
     this.code = encodeWorkout(w)
     // Count only workouts really waiting: one opened from the summary may be a demo or already sent.
     const before = this.again || !!w.synced
     const n = this.list.filter(x => !x.synced && !x.demo).length
-    const more = n > 0 ? tr(this, 'sync.left', '{n} to send').replace('{n}', n) + '  ' : ''
+    const gap = this.k === 't-' ? '\n' : '  ' // narrow bands: one line for the count, one for this workout
+    // Two lines is all a narrow band has: for one sent before, that matters more than the count.
+    const more = n > 0 && !(before && this.k === 't-') ? tr(this, 'sync.left', '{n} to send').replace('{n}', n) + gap : ''
     const what = w.demo ? tr(this, 'sync.demo', 'Demo: no energy') : `+${whole(w.energy)}  ${clock(w.sec || 0)}`
-    this.info = more + (before ? tr(this, 'sync.again', 'Sent before') + '  ' : '') + what
+    this.info = more + (before ? tr(this, 'sync.again', 'Sent before') + gap : '') + what
     this.btnText = this.list.length > 1 ? tr(this, 'sync.sent', 'Scanned') + ' ›' : before ? tr(this, 'summary.done', 'Done') : tr(this, 'sync.sent', 'Scanned')
     // No code on screen (old watch system): there is nothing to scan, so the button only goes back.
     if (!this.canQr) this.btnText = tr(this, 'sync.back', 'Back')
@@ -114,16 +121,20 @@ export default {
     if (this.busy) return
     const w = this.list[0]
     if (!w || this.again || !this.canQr) { router.back(); return }
+    if (w.synced) { this.next(); return }
     if (this.qr === 'checking') return
     this.busy = true
     saveSynced(w.id).then(res => {
       this.busy = false
       if (this.gone) return
       if (!res.ok) { this.info = tr(this, 'sync.failed', 'Could not save. Tap again.'); return }
-      this.list = this.list.slice(1)
-      if (!this.list.length) router.back()
-      else this.show()
+      this.next()
     })
+  },
+  next() {
+    this.list = this.list.slice(1)
+    if (!this.list.length) router.back()
+    else this.show()
   }
 }
 </script>
@@ -160,5 +171,36 @@ export default {
 }
 .info {
   margin-top: 6px;
+}
+.m-hint {
+  font-size: 30px;
+  width: 440px;
+}
+.m-qrbox {
+  width: 350px;
+  height: 350px;
+}
+.m-qr {
+  width: 320px;
+  height: 320px;
+}
+.t-hint {
+  font-size: 44px;
+  width: 440px;
+  lines: 3;
+}
+.t-info {
+  width: 420px;
+  lines: 2;
+  text-align: center;
+}
+.t-qrbox {
+  width: 470px;
+  height: 470px;
+  border-radius: 24px;
+}
+.t-qr {
+  width: 434px;
+  height: 434px;
 }
 </style>

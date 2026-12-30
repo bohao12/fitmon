@@ -21,7 +21,7 @@ namespace_id = "1101"
 simple = { limit = 3, period = 60 }
 
 [[ratelimits]]
-name = "READ_LIMIT"    # leader lookups and the top list, per IP
+name = "READ_LIMIT"    # every call that reads the database, per IP
 namespace_id = "1102"
 simple = { limit = 60, period = 60 }
 

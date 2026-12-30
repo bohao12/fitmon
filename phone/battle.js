@@ -91,7 +91,7 @@
     },
     kuma: {
       passive: { id: 'thickfur', name: 'Thick Crust', desc: 'Takes {a}% less damage.', v: function () { return { a: 5 }; } },
-      active: { id: 'honeyslam', name: 'Butter Slam', desc: 'Deals 1.2× damage plus bonus damage that grows with Loaf\'s HP, then heals a little. Can\'t be dodged.', v: function () { return { a: 8 }; } },
+      active: { id: 'honeyslam', name: 'Butter Slam', desc: 'Deals 1.2× damage plus a heavy extra slam, then heals a little. Can\'t be dodged.', v: function () { return { a: 8 }; } },
       third: { id: 'toastywall', name: 'Toasty Wall', desc: 'The first hit Loaf takes in each battle does no damage.', v: function () { return {}; } }
     },
     bao: {
@@ -238,7 +238,7 @@
     var blocked = Math.min(F.shield, amount);
     F.shield -= blocked;
     var dmg = amount - blocked;
-    if (F.third === 'secondlap' && !F.lapUsed && dmg >= F.hp && F.hp > 1) { F.lapUsed = true; dmg = F.hp - 1; note(b, F, F.thirdName, 'save'); }
+    if (!nonlethal && F.third === 'secondlap' && !F.lapUsed && dmg >= F.hp) { F.lapUsed = true; dmg = F.hp - 1; note(b, F, F.thirdName, 'save'); }
     if (nonlethal) dmg = Math.min(dmg, Math.max(0, F.hp - 1));
     dmg = Math.min(dmg, F.hp);
     F.hp -= dmg;
@@ -396,8 +396,14 @@
     };
   }
 
-  // Semi-auto: the player taps to fire their skill once the meter is full.
-  function skillReady(b) { return !b.over && b.f[0].meter >= METER_MAX; }
+  // Points a passive will add at the start of this fighter's next turn (the same rules as in step).
+  function nextBonus(F) {
+    var turn = F.count + 1;
+    if (F.stunned) return 0;
+    return F.passive === 'splittime' && turn % 3 === 0 ? F.pv.a : F.passive === 'moonphase' && turn % 2 === 0 ? F.pv.b : 0;
+  }
+  // Semi-auto: the player taps to fire their skill once the meter is full, or will be when their turn comes.
+  function skillReady(b) { return !b.over && b.f[0].meter + nextBonus(b.f[0]) >= METER_MAX; }
   function fireSkill(b) {
     if (!skillReady(b) || b.fire) return false;
     b.fire = true;

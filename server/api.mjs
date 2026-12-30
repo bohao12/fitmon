@@ -4,37 +4,48 @@
  * on the phone. Areas nobody has taken yet keep their generated leader (phone/leaders.js), which the
  * server rebuilds from the area id to check a claim.
  *
- *   POST /api/hello   { name, pet }                          -> { id, token, pub, name }   new player
- *   POST /api/me      { name?, pet?, since? }   (auth)       -> { pub, name, pet, areas, more, lost, last }
+ *   POST /api/hello   { pet }                                -> { id, token, pub, name }   new player
+ *   POST /api/me      { newName?, pet?, since? }   (auth)    -> { pub, name, pet, areas, more, lost, last }
+ *   POST /api/delete  {}                        (auth)       -> { ok }   the player and everything about them
  *   GET  /api/areas?ids=a,b,c                                -> { areas: { id: { pub, name, pet, score, effort } } }
- *   POST /api/claim   { area, code, since, at?, title? } (auth) -> { won, record, mine } or { error }
+ *   POST /api/claim   { area, code, since, at? } (auth) -> { won, record, mine } or { error }
  *   GET  /api/top                                            -> { top: [{ pub, name, pet, areas }] }
+ *
+ * /hello and /claim need v: 2 in the body. Phones with the version before 1.0 joined without asking; a page of
+ * theirs still open somewhere must not make accounts or send workouts any more.
+ *
+ * Names are picked here (phone/names.js), never typed, so there is no text to moderate.
  *
  * Auth: "Authorization: Bearer <id>.<token>". Both are random; only the token's SHA-256 is stored, and the
  * id is never shown to other players (they see `pub`, a separate random id).
  *
  * Free-tier budget (D1: 100k row writes and 5M row reads a day, 50 queries per request): reads never
  * write, rate limits use Workers rate-limit bindings (no database rows), `seen` is written at most hourly,
- * names are joined from players instead of copied into areas, and /top is cached for 5 minutes.
+ * names are joined from players instead of copied into areas, and /top is worked out every 15 minutes for everyone.
  *
  * Anti-cheat is light: the watch's QR check can be forged by anyone who reads the code, so the server
- * only makes cheating less convenient (one area per workout, recent 10+ minute workouts, rate limits).
- * Keep area rewards modest; a record is not proof of exercise.
+ * only makes cheating less convenient (one area per workout, recent 10+ minute workouts, DAY_WINS areas a
+ * day, rate limits). Keep area rewards modest; a record is not proof of exercise.
  */
 import Leaders from '../phone/leaders.js';
 import Sync from '../phone/sync.js';
+import Names from '../phone/names.js';
 
 const API_VERSION = 1;
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const CHALLENGE_MS = Leaders.CHALLENGE_HOURS * HOUR;
 const LATE_SYNC_MS = DAY;                // same as phone/game.js: a workout may sync up to a day late
 const CLOCK_MS = 5 * 60e3;               // watch and phone clocks drift a little
+const AHEAD_MS = 10 * 60e3;              // same as FUTURE_MS in phone/game.js: a watch may run this far ahead
 const MIN_SEC = Leaders.WINDOW_MIN * 60; // a claim needs a full best-10-minute window
 const AREA_ID = /^(L-?\d{1,6}_-?\d{1,6}|S_(?:[A-Z]{2,3}\d{1,3}[A-Z]?|[nwr]\d{1,12})|R_[A-Z]{2,3}_[CNESW]|C_[A-Z]{2})$/;
-const REGION_ID = /^R_[A-Z]{2,3}_[CNESW]$/, COUNTRY_ID = /^C_[A-Z]{2}$/;
+const OSM_ID = /^S_[nwr]\d+$/, REGION_ID = /^R_[A-Z]{2,3}_[CNESW]$/, COUNTRY_ID = /^C_[A-Z]{2}$/;
 const PETS = ['mochi', 'kumo', 'kuma', 'kitsu', 'pistachio', 'luna', 'bao', 'kueh', 'yolk', 'taro', 'ebi', 'duri', 'kopi', 'yue'];
 const MAX_IDS = 40, TOP_N = 20, ME_AREAS = 1000, LOST_PAGE = 20, MAX_BODY = 8000;
-const SEEN_EVERY = HOUR, TOP_CACHE_MS = 5 * 60e3;
+const SEEN_EVERY = HOUR, TOP_CACHE_MS = 15 * 60e3;
+const APP_V = 2;                         // the oldest phone version that asks before going online
+const DAY_WINS = 12;                     // areas one player can take in 24 h: each needs a walk there and 10 minutes
+const IDLE_MS = 180 * DAY;               // accounts unused this long are deleted, and their areas freed
 const KEEP_USED_MS = CHALLENGE_MS + LATE_SYNC_MS + DAY, KEEP_TAKES_MS = 60 * DAY;
 
 // ---- helpers ------------------------------------------------------------------------------------
@@ -60,10 +71,6 @@ function randomHex(bytes) { const a = new Uint8Array(bytes); crypto.getRandomVal
 // Equal-time compare, so a token can't be guessed byte by byte from response times.
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 
-// Display text: plain, nothing that could be read as HTML.
-const plain = (v, n) => typeof v === 'string' ? [...v.normalize('NFC').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('') : '';
-const cleanName = v => plain(v, 16);
-const cleanTitle = v => plain(v, 48);
 const cleanPet = v => PETS.includes(v) ? v : 'mochi';
 
 // Rate limits: Cloudflare rate-limit bindings (approximate, per location, no database writes).
@@ -127,39 +134,45 @@ async function unlocked(env, player, id) {
   return true;
 }
 
-// Where an area belongs. Once an area has a row its place never changes (a later claimant can't move a
-// station to another region by sending other coordinates).
-function placeOf(id, cur) {
-  if (cur.row) return { region: cur.row.region, country: cur.row.country, title: cur.row.title };
-  const L = cur.npc;
-  if (REGION_ID.test(id)) return { region: id, country: L.country || null };
-  if (COUNTRY_ID.test(id)) return { region: null, country: id };
-  return { region: L.region || null, country: L.country || null };
+// Where an area belongs and what it's called. Built-in areas never change place. For a station from OpenStreetMap
+// the server only has the claimant's word, so each leader's own position counts, for their own regions only: nobody
+// can spoil a station for the next leader. The name comes from the built-in lists, never from the player; areas
+// outside them have none, and the phone names those itself.
+function placeOf(id, cur, pos) {
+  const L = OSM_ID.test(id) && pos ? Leaders.leaderById(id, pos) : cur.npc;
+  if (!L) return { region: cur.row.region, country: cur.row.country, title: cur.row.title };
+  const title = L.station || (L.level && L.title) || null;
+  if (REGION_ID.test(id)) return { region: id, country: L.country || null, title };
+  if (COUNTRY_ID.test(id)) return { region: null, country: id, title };
+  return { region: L.region || null, country: L.country || null, title };
 }
 
-// One transaction: move the area (only if it is still exactly the version we checked), mark the workout
-// used, and record the take. A changed area makes every statement a no-op; a reused workout aborts all.
-async function take(env, p, id, cur, mine, w, now, title) {
-  const place = placeOf(id, cur);
+// One transaction: mark the workout used, tell the old leader, then move the area. The first statement checks that
+// the area still has exactly the record we compared with, that the player still exists and that the day's limit
+// isn't reached; the others need its row and the same record. The area itself moves last, so either all of it
+// happens or none. (A reused workout breaks the primary key, which undoes everything too.)
+async function take(env, p, id, cur, pos, mine, w, now) {
+  const place = placeOf(id, cur, pos);
   const effort = JSON.stringify(mine.mins);
-  const rev = cur.row ? cur.row.rev + 1 : 1;
-  const stmts = [];
+  // rev alone isn't enough: it starts again at 1 when an area is freed and taken anew.
+  const still = cur.row ? 'EXISTS (SELECT 1 FROM areas WHERE id = ? AND rev = ? AND player = ? AND at = ?)' : 'NOT EXISTS (SELECT 1 FROM areas WHERE id = ?)';
+  const same = cur.row ? [id, cur.row.rev, cur.row.player, cur.row.at] : [id];
+  const marked = still + ' AND EXISTS (SELECT 1 FROM used WHERE workout = ? AND player = ? AND area = ?)', mark = [...same, w.id, p.id, id];
+  const stmts = [env.DB.prepare('INSERT INTO used (workout, player, area, at) SELECT ?, ?, ?, ? WHERE ' + still +
+    ' AND EXISTS (SELECT 1 FROM players WHERE id = ?) AND (SELECT COUNT(*) FROM used WHERE player = ? AND at > ?) < ?').bind(w.id, p.id, id, now, ...same, p.id, p.id, now - DAY, DAY_WINS)];
   if (cur.row) {
-    stmts.push(env.DB.prepare('UPDATE areas SET player = ?, effort = ?, score = ?, at = ?, since = ?, rev = ? WHERE id = ? AND rev = ?')
-      .bind(p.id, effort, mine.score, w.at, now, rev, id, cur.row.rev));
+    stmts.push(env.DB.prepare('INSERT INTO takes (area, loser, winner, winner_name, score, at, title) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ' + marked)
+      .bind(id, cur.row.player, p.id, p.name, mine.score, now, place.title, ...mark));
+    stmts.push(env.DB.prepare('UPDATE areas SET player = ?, effort = ?, score = ?, at = ?, since = ?, rev = rev + 1, region = ?, country = ? WHERE id = ? AND ' + marked)
+      .bind(p.id, effort, mine.score, w.at, now, place.region, place.country, id, ...mark));
   } else {
-    stmts.push(env.DB.prepare('INSERT INTO areas (id, player, effort, score, at, since, rev, region, country, title) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
-      .bind(id, p.id, effort, mine.score, w.at, now, place.region, place.country, title || null));
-  }
-  const ours = 'EXISTS (SELECT 1 FROM areas WHERE id = ? AND player = ? AND rev = ?)';
-  stmts.push(env.DB.prepare('INSERT INTO used (workout, player, area, at) SELECT ?, ?, ?, ? WHERE ' + ours).bind(w.id, p.id, id, now, id, p.id, rev));
-  if (cur.row) {
-    stmts.push(env.DB.prepare('INSERT INTO takes (area, loser, winner_name, score, at, title) SELECT ?, ?, ?, ?, ?, ? WHERE ' + ours)
-      .bind(id, cur.row.player, p.name, mine.score, now, place.title || title || null, id, p.id, rev));
+    stmts.push(env.DB.prepare('INSERT INTO areas (id, player, effort, score, at, since, rev, region, country, title) SELECT ?, ?, ?, ?, ?, ?, 1, ?, ?, ? WHERE ' + marked)
+      .bind(id, p.id, effort, mine.score, w.at, now, place.region, place.country, place.title, ...mark));
   }
   let res;
   try { res = await env.DB.batch(stmts); } catch (e) { return { error: /UNIQUE|constraint/i.test(String(e && e.message)) ? 'used' : 'busy' }; }
-  return res[0].meta && res[0].meta.changes ? { ok: true } : { error: 'changed' }; // someone else took it a moment ago
+  const moved = res[res.length - 1].meta;
+  return moved && moved.changes ? { ok: true } : { error: 'changed' }; // someone else took it a moment ago; asking again gives the exact reason
 }
 
 // ---- routes ----------------------------------------------------------------------------------------
@@ -167,8 +180,9 @@ async function hello(request, env, now, cors) {
   if (!(await allowed(env, 'HELLO_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
   const b = await body(request);
   if (!b) return fail('bad body', 400, cors);
+  if (!(b.v >= APP_V)) return fail('old app', 400, cors);
   const id = randomHex(8), token = randomHex(32), pub = randomHex(6);
-  const name = cleanName(b.name) || 'Runner ' + (1000 + Math.floor(Math.random() * 9000));
+  const name = Names.make();
   await env.DB.prepare('INSERT INTO players (id, pub, token, name, pet, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, pub, await sha256(token), name, cleanPet(b.pet), now, now).run();
   return json({ id, token, pub, name }, 200, cors);
@@ -177,7 +191,7 @@ async function hello(request, env, now, cors) {
 async function me(request, env, now, p, cors) {
   const b = await body(request);
   if (!b) return fail('bad body', 400, cors);
-  const name = b.name != null ? cleanName(b.name) || p.name : p.name;
+  const name = b.newName === true ? Names.make() : p.name;
   const pet = b.pet != null ? cleanPet(b.pet) : p.pet;
   if (name !== p.name || pet !== p.pet) {
     if (!(await allowed(env, 'WRITE_LIMIT', p.id))) return fail('slow down', 429, cors);
@@ -195,6 +209,21 @@ async function me(request, env, now, p, cors) {
   return json({ pub: p.pub, name, pet, areas, more: rows.length > ME_AREAS, lost, last, moreLost: lost.length === LOST_PAGE }, 200, cors);
 }
 
+// Everything about the player goes. Their workouts of the last days stay marked as used, without saying whose
+// they were, so leaving and joining again can't count one twice. Freed areas get their generated leader back.
+async function remove(env, p, cors) {
+  if (!(await allowed(env, 'WRITE_LIMIT', p.id))) return fail('slow down', 429, cors);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM areas WHERE player = ?').bind(p.id),
+    env.DB.prepare('DELETE FROM takes WHERE loser = ?').bind(p.id),
+    env.DB.prepare("UPDATE takes SET winner = NULL, winner_name = '' WHERE winner = ?").bind(p.id),
+    env.DB.prepare("UPDATE used SET player = '' WHERE player = ?").bind(p.id),
+    env.DB.prepare('DELETE FROM players WHERE id = ?').bind(p.id),
+    env.DB.prepare('DELETE FROM shared') // the top list may name them
+  ]);
+  return json({ ok: true }, 200, cors);
+}
+
 async function areas(request, env, now, url, cors) {
   if (!(await allowed(env, 'READ_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
   const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').filter(id => AREA_ID.test(id)))].slice(0, MAX_IDS);
@@ -210,39 +239,62 @@ async function claim(request, env, now, p, cors) {
   if (!(await allowed(env, 'WRITE_LIMIT', p.id))) return fail('slow down', 429, cors);
   const b = await body(request);
   if (!b || typeof b.area !== 'string' || !AREA_ID.test(b.area) || typeof b.code !== 'string' || b.code.length > 400) return fail('bad body', 400, cors);
+  if (!(b.v >= APP_V)) return fail('old app', 400, cors);
   const dec = Sync.decode(b.code);
   if (!dec.ok) return fail('code', 400, cors);
   const w = dec.workout;
   if (w.demo) return fail('demo', 400, cors);
-  // A full best-10-minute window, finished by now (allowing for clock drift).
-  if (!(w.sec >= MIN_SEC) || w.at + w.sec * 1000 > now + CLOCK_MS) return fail('short', 400, cors);
+  const pos = b.at && Number.isFinite(b.at.lat) && Number.isFinite(b.at.lng) && Math.abs(b.at.lat) <= 90 && Math.abs(b.at.lng) <= 180 ? { lat: b.at.lat, lng: b.at.lng } : null;
+  const cur = await currentOf(env, b.area, pos);
+  const mine = Leaders.bestWindow(w.effortByMin);
+  // Already used: the same win sent again (its answer got lost, maybe days ago) is answered as a win; anything else
+  // is refused. The used row goes after a few days, but the area itself still knows which workout took it.
+  const before = () => env.DB.prepare('SELECT player, area FROM used WHERE workout = ?').bind(w.id).first();
+  const repeat = () => json({ won: true, repeat: true, record: cur && cur.record, mine: { score: mine.score } }, 200, cors);
+  const again = u => u.player === p.id && u.area === b.area ? repeat() : fail('used', 409, cors);
+  const used = await before();
+  if (used) return again(used);
+  if (cur && cur.row && cur.row.player === p.id && cur.row.at === w.at) return repeat();
+  // A full best-10-minute window, finished by now (a watch may run ahead a little).
+  // 'future' is not a final answer: the phone sends the win again later, when it has come true.
+  if (!(w.sec >= MIN_SEC)) return fail('short', 400, cors);
+  if (w.at + w.sec * 1000 > now + AHEAD_MS) return fail('future', 400, cors);
   const since = Number(b.since);
   // The challenge started at most a day and a few hours ago, and the workout began inside its window.
   if (!isFinite(since) || since > now + CLOCK_MS || now - since > CHALLENGE_MS + LATE_SYNC_MS) return fail('late', 400, cors);
   if (w.at < since - CLOCK_MS || w.at > since + CHALLENGE_MS) return fail('window', 400, cors);
-  const pos = b.at && isFinite(b.at.lat) && isFinite(b.at.lng) && Math.abs(b.at.lat) <= 90 && Math.abs(b.at.lng) <= 180 ? { lat: +b.at.lat, lng: +b.at.lng } : null;
-  const cur = await currentOf(env, b.area, pos);
+  // Singapore's stations are all built in, so an OpenStreetMap one there is a double or made up.
+  if (OSM_ID.test(b.area) && pos && Leaders.inSingapore(pos.lat, pos.lng)) return fail('no leader', 404, cors);
   if (!cur) return fail('no leader', 404, cors);
-  const mine = Leaders.bestWindow(w.effortByMin);
-  // Already used: the same win sent again (its answer got lost) is answered as a win; anything else is refused.
-  const used = await env.DB.prepare('SELECT player, area FROM used WHERE workout = ?').bind(w.id).first();
-  if (used) return used.player === p.id && used.area === b.area ? json({ won: true, repeat: true, record: cur.record, mine: { score: mine.score } }, 200, cors) : fail('used', 409, cors);
   if (cur.row && cur.row.player === p.id) return fail('mine', 409, cors);
   if (!(await unlocked(env, p.id, b.area))) return fail('locked', 403, cors);
   if (!Leaders.beatsRecord(mine.score, cur.score)) return json({ won: false, record: cur.record, mine: { score: mine.score } }, 200, cors);
-  const r = await take(env, p, b.area, cur, mine, w, now, cleanTitle(b.title));
-  if (r.error) return fail(r.error, 409, cors);
+  const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM used WHERE player = ? AND at > ?').bind(p.id, now - DAY).first();
+  if (today.n >= DAY_WINS) return fail('daily limit', 429, cors);
+  const r = await take(env, p, b.area, cur, pos, mine, w, now);
+  if (r.error) {
+    // The same win may have been sent twice at once, and the other one got there first.
+    const other = r.error === 'busy' ? null : await before();
+    return other ? again(other) : fail(r.error, 409, cors);
+  }
   return json({ won: true, record: cur.record, mine: { score: mine.score } }, 200, cors);
 }
 
-let topMemo = { at: 0, list: null };
+// Counting everyone's areas reads the whole table, so the result is kept in the database for all requests.
 async function top(request, env, now, cors) {
   if (!(await allowed(env, 'READ_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
-  if (!topMemo.list || now - topMemo.at > TOP_CACHE_MS || env.NO_CACHE) {
-    const rows = (await env.DB.prepare('SELECT p.pub AS pub, p.name AS name, p.pet AS pet, COUNT(*) AS n, MIN(a.since) AS first FROM areas a JOIN players p ON p.id = a.player GROUP BY a.player ORDER BY n DESC, first ASC LIMIT ?').bind(TOP_N).all()).results;
-    topMemo = { at: now, list: rows.map(r => ({ pub: r.pub, name: r.name, pet: r.pet, areas: r.n })) };
+  const kept = env.NO_CACHE ? null : await env.DB.prepare("SELECT at, value FROM shared WHERE id = 'top'").first();
+  let list = kept && now - kept.at < TOP_CACHE_MS ? JSON.parse(kept.value) : null;
+  if (!list) {
+    // Counted and stored in one statement: nobody can leave in between and stay on the list.
+    const made = await env.DB.prepare(`INSERT INTO shared (id, at, value)
+      SELECT 'top', ?, json_group_array(json_object('pub', pub, 'name', name, 'pet', pet, 'areas', n)) FROM (
+        SELECT p.pub AS pub, p.name AS name, p.pet AS pet, COUNT(*) AS n, MIN(a.since) AS first
+        FROM areas a JOIN players p ON p.id = a.player GROUP BY a.player ORDER BY n DESC, first ASC LIMIT ?) WHERE true
+      ON CONFLICT(id) DO UPDATE SET at = excluded.at, value = excluded.value RETURNING value`).bind(now, TOP_N).first();
+    list = JSON.parse(made.value);
   }
-  return json({ top: topMemo.list }, 200, cors, { 'Cache-Control': 'public, max-age=300' });
+  return json({ top: list }, 200, cors, { 'Cache-Control': 'public, max-age=300' });
 }
 
 export async function handle(request, env, now) {
@@ -256,10 +308,11 @@ export async function handle(request, env, now) {
     if (path === '/api/areas' && request.method === 'GET') return await areas(request, env, now, url, cors);
     if (path === '/api/top' && request.method === 'GET') return await top(request, env, now, cors);
     if (path === '/api/hello' && request.method === 'POST') return await hello(request, env, now, cors);
-    if (request.method === 'POST' && (path === '/api/me' || path === '/api/claim')) {
+    if (request.method === 'POST' && ['/api/me', '/api/claim', '/api/delete'].includes(path)) {
+      if (!(await allowed(env, 'READ_LIMIT', ipOf(request)))) return fail('slow down', 429, cors);
       const p = await auth(request, env);
       if (!p) return fail('auth', 401, cors);
-      return path === '/api/me' ? await me(request, env, now, p, cors) : await claim(request, env, now, p, cors);
+      return path === '/api/me' ? await me(request, env, now, p, cors) : path === '/api/claim' ? await claim(request, env, now, p, cors) : await remove(env, p, cors);
     }
     if (path === '' || path === '/api') return json({ ok: true, game: 'FitMon' }, 200, cors);
     return fail('not found', 404, cors);
@@ -268,12 +321,18 @@ export async function handle(request, env, now) {
   }
 }
 
-// Daily clean-up: workouts too old to claim with, and old take notices.
+// Daily clean-up: workouts too old to claim with, old take notices, accounts nobody uses any more, and whatever
+// belongs to a player who is gone (their areas get the generated leader back, notices lose their name).
 export async function cleanup(env, now) {
   now = now || Date.now();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM used WHERE at < ?').bind(now - KEEP_USED_MS),
-    env.DB.prepare('DELETE FROM takes WHERE at < ?').bind(now - KEEP_TAKES_MS)
+    env.DB.prepare('DELETE FROM takes WHERE at < ?').bind(now - KEEP_TAKES_MS),
+    env.DB.prepare('DELETE FROM players WHERE seen < ?').bind(now - IDLE_MS),
+    env.DB.prepare('DELETE FROM areas WHERE player NOT IN (SELECT id FROM players)'),
+    env.DB.prepare('DELETE FROM takes WHERE loser NOT IN (SELECT id FROM players)'),
+    env.DB.prepare("UPDATE takes SET winner = NULL, winner_name = '' WHERE winner IS NOT NULL AND winner NOT IN (SELECT id FROM players)"),
+    env.DB.prepare('DELETE FROM shared')
   ]);
 }
 

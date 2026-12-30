@@ -23,8 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test phone/test/phone.test.js watch/test/rules.test.mjs server/test/api.test.mjs
-      - run: mkdir _site && cp -r phone/. _site/ && rm -rf _site/test
+      - run: npm test
+      # Every deploy gets its own version, so phones that keep the game offline (sw.js) fetch it again.
+      - run: node site.mjs _site "${GITHUB_SHA::12}"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
